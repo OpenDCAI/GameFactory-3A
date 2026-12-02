@@ -6,6 +6,12 @@
   <a href="https://github.com/YF0224/GameFactory-3A-game-bench"><img src="https://img.shields.io/badge/GitHub-Code-181717?style=flat-square&logo=github" alt="Benchmark code" /></a>
 </p>
 
+<table>
+  <tr>
+    <td width="100%"><video src="https://github.com/user-attachments/assets/047fc639-d2dc-493d-b307-c9b636bfaa1b" width="100%" controls muted playsinline></video></td>
+  </tr>
+</table>
+
 ## Overview
 
 Building a playable game requires more than generating code or isolated assets. A development agent must implement requirements, produce suitable assets, integrate them into an engine, and preserve working gameplay as the project changes.
