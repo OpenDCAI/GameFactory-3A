@@ -12,6 +12,8 @@
   <img src="https://img.shields.io/badge/Assets-Image%20%7C%203D%20%7C%20Motion%20%7C%20Audio%20%7C%20CG%20Video-00897b?style=flat-square" alt="Asset coverage" />
 </p>
 
+> **📚 New report: [3AGameFactory-GameBench](docs/GameFactory3A-GameBench/README.md) — evaluating LLMs' real-world game development capabilities across whitebox construction, asset generation, and integration and refinement.**
+>
 > **📚 New report: [3AGameFactory-Motion](docs/GameFactory3A-Motion/README.md) — agentic rigging and reliable complex motion generation for diverse 3D assets. More reports are coming soon.**
 
 # 3AGameFactory
@@ -261,6 +263,16 @@ Welcome to our WeChat group! Feel free to join us for project discussions, devel
   author  = {Zeng, Bohan and Zhu, Kaixin and Yang, Yifan and Yu, Dongge and Wu, Zihao and Dai, Yifan and Liu, Zhou and Niu, Junbo and Ma, Xiaochen and Ge, Shiran and Meng, Zimo and Liang, Junzhu and Zhang, Huanyao and Liu, Jinhang and Xiao, Tianqi and Zhang, Jinhao and Bai, Tianyi and Zeng, Zhixiong and Zhao, Penghao and Peng, Yuanbo and Zhang, Key and Zhang, Wentao},
   journal = {arXiv preprint arXiv:2611.30013},
   year    = {2026}
+}
+
+@misc{yang20263agamefactorygamebenchbenchmarkevaluatingllms,
+  title         = {3AGameFactory-GameBench: A Benchmark for Evaluating LLMs' Real-World Game Development Capabilities},
+  author        = {Yang, Yifan and Zeng, Bohan and Zhu, Kaixin and Xiao, Tianqi and Yan, Yuanyi and Liu, Jinhang and Yu, Dongge and Liu, Zhou and Shen, Chengyu and Su, Zeli and Chang, Mingkun and Hua, Daili and Wu, Zihao and Dai, Yifan and Wang, Yuran and Tong, Chengzhuo and Liang, Hao and Ma, Xiaochen and An, Ruichuan and Zhang, Sheng and Wong, Zhen Hao and Chen, Mingrui and Shi, Yang and Gao, Hongcheng and Chang, Heng and Zhang, Jinhao and Bai, Tianyi and Zeng, Zeno and Zhao, Penghao and Peng, Yuanbo and Zhang, Key and Zhao, Qihui and Zhang, Wentao},
+  year          = {2026},
+  eprint        = {2612.01413},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2612.01413}
 }
 ```
 
