@@ -172,7 +172,7 @@ RTX 5080 (16303 MiB, driver 621.47), WSL2 Ubuntu 24.04, 32 threads, 30 GB RAM,
 | Disk | Size |
 |---|---|
 | `gamefactory3a-puppeteer` environment | 14 GB |
-| `gamefactory3a-momask` environment | 7.9 GB |
+| `gamefactory3a-momask` environment | 7.4 GB |
 | `gamefactory3a-retarget-bpy` environment | 1.7 GB |
 | Puppeteer weights (5 files) | 10.5 GiB |
 | MoMask checkpoints / CLIP ViT-B/32 (`~/.cache/clip`, fetched on first run) | 194 MB / 338 MB |
