@@ -465,6 +465,54 @@ class TestMotionModelContracts(unittest.TestCase):
             self.assertEqual(result["joint_count"], 1)
             self.assertEqual(result["skin_vertex_count"], 1)
 
+    def test_puppeteer_weights_only_failure_explains_the_opt_in(self):
+        from models.gen_motion import PuppeteerModel
+
+        model = PuppeteerModel("unused", python_bin=sys.executable)
+        cases = (
+            # (child stderr, caller environment, hint expected)
+            ("_pickle.UnpicklingError: Weights only load failed. ...", {}, True),
+            ("RuntimeError: CUDA out of memory", {}, False),
+            (
+                "ok",
+                {"TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD": "1"},
+                False,
+            ),
+        )
+        for stderr, caller_env, hint_expected in cases:
+            with self.subTest(stderr=stderr, caller_env=caller_env):
+                captured = {}
+
+                def fake_run(command, **kwargs):
+                    captured.update(kwargs["env"])
+                    return subprocess.CompletedProcess(command, 1, "", stderr)
+
+                clean = {
+                    key: value
+                    for key, value in os.environ.items()
+                    if not key.startswith("TORCH_FORCE_")
+                }
+                with mock.patch.dict(
+                    os.environ, {**clean, **caller_env}, clear=True
+                ), mock.patch(
+                    "models.gen_motion.puppeteer_model.subprocess.run",
+                    side_effect=fake_run,
+                ):
+                    with self.assertRaises(RuntimeError) as raised:
+                        model._run(
+                            ["python"], cwd=_REPO_ROOT, stage="skeleton"
+                        )
+                # The wrapper never opts in by itself; it only passes on what
+                # the caller exported.
+                self.assertEqual(
+                    captured.get("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"),
+                    caller_env.get("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"),
+                )
+                self.assertEqual(
+                    "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1" in str(raised.exception),
+                    hint_expected,
+                )
+
     def test_momask_forwards_generation_parameters_and_cleans_output(self):
         import numpy as np
 

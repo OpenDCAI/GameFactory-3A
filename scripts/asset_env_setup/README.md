@@ -11,6 +11,7 @@ new agent workflows unless no task-specific wrapper applies.
 | 3D object | `3d_object/cloud_api_install.sh`, `3d_object/trellis2_install.sh` | Cloud 3D wrappers and local TRELLIS.2 runtime. |
 | 3D scene | `3d_scene/` | Reserved for scene-generation setup; no repository-wide installer is currently required. |
 | Motion | `gen_motion/install.sh`, `gen_motion/runtime_env.sh` | Pinned Puppeteer, MoMask, retargeting environments, and selected weights. |
+| Motion, RTX 50 series | `gen_motion/install_cu128.sh` | Puppeteer rigging and retargeting on PyTorch 2.11 / CUDA 12.8 (no MoMask); see `docs/blackwell-port.md`. |
 | Audio | `audio/cloud_api_install.sh` | Shared HTTP dependency for cloud audio backends. |
 | CG video | `cg_video/cloud_api_install.sh`, `cg_video/minimax_h3_install.sh` | Cloud video wrappers and optional local MiniMax H3/ComfyUI runtime. |
 

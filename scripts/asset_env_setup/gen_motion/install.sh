@@ -116,7 +116,7 @@ ensure_env "${RETARGET_ENV}" 3.11
   "python=3.10" pip ffmpeg "numpy=1.23.5"
 "${CONDA_BIN}" install -n "${RETARGET_ENV}" -y -c conda-forge \
   "python=3.11" pip xorg-libsm xorg-libxext xorg-libxrender xorg-libxi \
-  libxkbcommon.so.0
+  libxkbcommon
 
 pip_install "${PUPPETEER_ENV}" \
   torch==2.1.1 torchvision==0.16.1 torchaudio==2.1.1 \

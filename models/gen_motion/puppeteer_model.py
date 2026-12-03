@@ -109,7 +109,8 @@ class PuppeteerModel:
             raise RuntimeError(
                 "Puppeteer runtime is incomplete.\n  - "
                 + "\n  - ".join(missing)
-                + "\nRun scripts/asset_env_setup/gen_motion/install.sh first."
+                + "\nRun scripts/asset_env_setup/gen_motion/install.sh "
+                "(or install_cu128.sh on RTX 50 series GPUs) first."
             )
         self.model_path = str(root)
         self.python_bin = str(python_bin)
@@ -328,7 +329,28 @@ class PuppeteerModel:
             f"Return code: {proc.returncode}\n"
             f"stdout tail:\n{(proc.stdout or '')[-2500:]}\n"
             f"stderr tail:\n{(proc.stderr or '')[-2500:]}"
+            + _weights_only_hint(proc.stderr or "")
         )
+
+
+#: PyTorch >= 2.6 loads checkpoints with ``weights_only=True`` by default. The
+#: official Puppeteer, Michelangelo and PartField checkpoints contain pickled
+#: objects (argparse.Namespace, a numpy scalar, yacs CfgNode) that this mode
+#: rejects. Unrestricted loading runs code from the checkpoint file, so the
+#: wrapper never enables it on its own; the user opts in for trusted files.
+_WEIGHTS_ONLY_MARKER = "Weights only load failed"
+
+
+def _weights_only_hint(stderr: str) -> str:
+    if _WEIGHTS_ONLY_MARKER not in stderr:
+        return ""
+    return (
+        "\nHint: PyTorch >= 2.6 refuses the pickled objects stored in the "
+        "Puppeteer checkpoints. If the checkpoints come from a source you "
+        "trust (compare their SHA-256 with docs/blackwell-port.md), export "
+        "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1 and run again. This lets "
+        "torch.load execute code contained in those files."
+    )
 
 
 def _subprocess_env(python_bin: str) -> dict[str, str]:
