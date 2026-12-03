@@ -312,8 +312,12 @@ class PuppeteerModel:
         env = _subprocess_env(self.python_bin)
         env["CUDA_VISIBLE_DEVICES"] = str(self.gpu)
         env.setdefault("PYTHONHASHSEED", "0")
-        if os.environ.get(TRUST_CHECKPOINTS_ENV) == "1":
+        force_safe = _flag(env.get("TORCH_FORCE_WEIGHTS_ONLY_LOAD"))
+        # An explicit request to keep the check wins over the trust flag:
+        # PyTorch rejects both force variables being set together.
+        if os.environ.get(TRUST_CHECKPOINTS_ENV) == "1" and not force_safe:
             env["TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"] = "1"
+        unrestricted = _flag(env.get("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"))
         proc = subprocess.run(
             command,
             cwd=str(cwd),
@@ -331,7 +335,11 @@ class PuppeteerModel:
             f"Return code: {proc.returncode}\n"
             f"stdout tail:\n{(proc.stdout or '')[-2500:]}\n"
             f"stderr tail:\n{(proc.stderr or '')[-2500:]}"
-            + _weights_only_hint(proc.stderr or "")
+            + _weights_only_hint(
+                proc.stderr or "",
+                force_safe=force_safe,
+                unrestricted=unrestricted,
+            )
         )
 
 
@@ -346,9 +354,25 @@ TRUST_CHECKPOINTS_ENV = "A3GF_PUPPETEER_TRUST_CHECKPOINTS"
 _WEIGHTS_ONLY_MARKER = "Weights only load failed"
 
 
-def _weights_only_hint(stderr: str) -> str:
-    if _WEIGHTS_ONLY_MARKER not in stderr:
+def _flag(value: str | None) -> bool:
+    """Truthiness as PyTorch reads its TORCH_FORCE_* variables."""
+    return value in ("1", "y", "yes", "true")
+
+
+def _weights_only_hint(
+    stderr: str, *, force_safe: bool = False, unrestricted: bool = False
+) -> str:
+    if _WEIGHTS_ONLY_MARKER not in stderr or unrestricted:
+        # Not a rejected checkpoint, or the check was already off: the trust
+        # flag would change nothing.
         return ""
+    if force_safe:
+        return (
+            "\nHint: TORCH_FORCE_WEIGHTS_ONLY_LOAD is set, so PyTorch keeps "
+            "refusing the pickled objects stored in the Puppeteer "
+            f"checkpoints and {TRUST_CHECKPOINTS_ENV} is ignored. Unset it "
+            "to load checkpoints you trust."
+        )
     return (
         "\nHint: PyTorch >= 2.6 refuses the pickled objects stored in the "
         "Puppeteer checkpoints. If the checkpoints come from a source you "

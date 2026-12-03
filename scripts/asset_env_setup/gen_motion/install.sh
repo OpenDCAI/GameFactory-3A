@@ -89,6 +89,20 @@ ensure_env() {
   fi
 }
 
+# install_cu128.sh marks the PyTorch 2.11 environments it builds. Installing
+# the cu118 stack over one of them would break it.
+refuse_cu128_env() {
+  local name="$1" prefix
+  prefix="$("${CONDA_BIN}" env list | awk -v name="${name}" '$1 == name { print $NF }')"
+  if [[ -n "${prefix}" ]] && [[ -f "${prefix}/.a3gf_install_cu128" ]]; then
+    echo "Conda environment '${name}' was built by install_cu128.sh (PyTorch 2.11 / CUDA 12.8)." >&2
+    echo "Remove it first if you want the cu118 runtime under this name." >&2
+    exit 2
+  fi
+}
+refuse_cu128_env "${PUPPETEER_ENV}"
+refuse_cu128_env "${MOMASK_ENV}"
+
 pip_install() {
   local environment="$1"
   shift

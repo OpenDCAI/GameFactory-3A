@@ -469,61 +469,72 @@ class TestMotionModelContracts(unittest.TestCase):
         from models.gen_motion import PuppeteerModel
 
         model = PuppeteerModel("unused", python_bin=sys.executable)
-        failure = "_pickle.UnpicklingError: Weights only load failed. ..."
+        rejected = "_pickle.UnpicklingError: Weights only load failed. ..."
+        trust = {"A3GF_PUPPETEER_TRUST_CHECKPOINTS": "1"}
         cases = (
-            # (child stderr, caller environment, torch variable in the child,
-            #  hint expected)
-            (failure, {}, None, True),
-            ("RuntimeError: CUDA out of memory", {}, None, False),
-            ("ok", {"A3GF_PUPPETEER_TRUST_CHECKPOINTS": "1"}, "1", False),
-            (failure, {"A3GF_PUPPETEER_TRUST_CHECKPOINTS": "0"}, None, True),
-            ("ok", {"TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD": "1"}, "1", False),
+            # (child return code, child stderr, caller environment,
+            #  TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD in the child, text in the error)
+            (1, rejected, {}, None, "A3GF_PUPPETEER_TRUST_CHECKPOINTS=1"),
+            (1, "RuntimeError: CUDA out of memory", {}, None, None),
+            (0, "", trust, "1", None),
+            (
+                1,
+                rejected,
+                {"A3GF_PUPPETEER_TRUST_CHECKPOINTS": "0"},
+                None,
+                "A3GF_PUPPETEER_TRUST_CHECKPOINTS=1",
+            ),
+            # Already unrestricted: the trust flag could not help.
+            (1, rejected, trust, "1", None),
+            (1, rejected, {"TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD": "1"}, "1", None),
+            # An explicit safe policy wins and is named as the cause.
+            (
+                1,
+                rejected,
+                {**trust, "TORCH_FORCE_WEIGHTS_ONLY_LOAD": "1"},
+                None,
+                "TORCH_FORCE_WEIGHTS_ONLY_LOAD is set",
+            ),
         )
-        for stderr, caller_env, child_value, hint_expected in cases:
+        for returncode, stderr, caller_env, child_value, expected in cases:
             with self.subTest(stderr=stderr, caller_env=caller_env):
                 captured = {}
 
                 def fake_run(command, **kwargs):
                     captured.update(kwargs["env"])
-                    return subprocess.CompletedProcess(command, 1, "", stderr)
+                    return subprocess.CompletedProcess(
+                        command, returncode, "", stderr
+                    )
 
                 clean = {
                     key: value
                     for key, value in os.environ.items()
                     if not key.startswith(("TORCH_FORCE_", "A3GF_PUPPETEER_TRUST"))
                 }
+                message = ""
                 with mock.patch.dict(
                     os.environ, {**clean, **caller_env}, clear=True
                 ), mock.patch(
                     "models.gen_motion.puppeteer_model.subprocess.run",
                     side_effect=fake_run,
                 ):
-                    with self.assertRaises(RuntimeError) as raised:
-                        model._run(
-                            ["python"], cwd=_REPO_ROOT, stage="skeleton"
-                        )
+                    if returncode == 0:
+                        model._run(["python"], cwd=_REPO_ROOT, stage="skeleton")
+                    else:
+                        with self.assertRaises(RuntimeError) as raised:
+                            model._run(
+                                ["python"], cwd=_REPO_ROOT, stage="skeleton"
+                            )
+                        message = str(raised.exception)
                 # The wrapper never opts in by itself.
                 self.assertEqual(
                     captured.get("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"),
                     child_value,
                 )
-                self.assertEqual(
-                    "A3GF_PUPPETEER_TRUST_CHECKPOINTS=1" in str(raised.exception),
-                    hint_expected,
-                )
-
-    def test_momask_subprocess_keeps_the_weights_only_check(self):
-        from models.gen_motion.momask_model import _subprocess_env
-
-        with mock.patch.dict(
-            os.environ,
-            {
-                "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD": "1",
-                "A3GF_PUPPETEER_TRUST_CHECKPOINTS": "1",
-            },
-        ):
-            env = _subprocess_env(sys.executable)
-        self.assertNotIn("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", env)
+                if expected is None:
+                    self.assertNotIn("Hint:", message)
+                else:
+                    self.assertIn(expected, message)
 
     def test_momask_archive_is_verified_before_extraction(self):
         import hashlib
@@ -535,26 +546,81 @@ class TestMotionModelContracts(unittest.TestCase):
         )
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+        member = "length_estimator/model/finest.tar"
+
+        def build_archive(path, payload=b"weights"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(path, "w") as bundle:
+                bundle.writestr(member, payload)
+                bundle.writestr("empty_dir/", b"")
+            return hashlib.sha256(path.read_bytes()).hexdigest()
 
         with tempfile.TemporaryDirectory(prefix="aaagf_momask_zip_") as tmp:
-            archive = Path(tmp) / "models.zip"
-            destination = Path(tmp) / "t2m"
-            with zipfile.ZipFile(archive, "w") as bundle:
-                bundle.writestr("length_estimator/model/finest.tar", b"weights")
-            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            source = Path(tmp) / "momask-codes"
+            cache = Path(tmp) / "cache"
+            archive = cache / "momask_humanml3d_models.zip"
+            destination = source / "checkpoints/t2m"
+            target = destination / member
+            digest = build_archive(archive)
 
-            with self.assertRaisesRegex(RuntimeError, "SHA-256"):
-                module._verified_extract(archive, destination, "0" * 64)
+            def no_download(**_kwargs):
+                raise AssertionError("a cached archive must not be downloaded")
+
+            offline = mock.patch.dict(
+                sys.modules, {"gdown": mock.Mock(download=no_download)}
+            )
+
+            # A cached archive with another digest is refused, nothing written.
+            with offline, mock.patch.object(module, "MOMASK_SHA256", "0" * 64):
+                with self.assertRaisesRegex(RuntimeError, "SHA-256"):
+                    module._download_momask(source, cache)
             self.assertFalse(destination.exists())
 
-            self.assertTrue(module._verified_extract(archive, destination, digest))
-            target = destination / "length_estimator/model/finest.tar"
-            self.assertEqual(target.read_bytes(), b"weights")
-            # Files that already match the verified archive are left alone.
-            self.assertFalse(module._verified_extract(archive, destination, digest))
-            target.write_bytes(b"changed")
-            self.assertTrue(module._verified_extract(archive, destination, digest))
-            self.assertEqual(target.read_bytes(), b"weights")
+            with offline, mock.patch.object(module, "MOMASK_SHA256", digest):
+                module._download_momask(source, cache)
+                self.assertEqual(target.read_bytes(), b"weights")
+                self.assertTrue((destination / "empty_dir").is_dir())
+                self.assertEqual(
+                    list(source.glob("checkpoints/.a3gf_staging_*")), []
+                )
+
+                # Matching files are left alone; changed ones are restored.
+                before = target.stat().st_mtime_ns
+                self.assertFalse(
+                    module._verified_extract(archive, destination, digest)
+                )
+                self.assertEqual(target.stat().st_mtime_ns, before)
+                target.write_bytes(b"changed")
+                (destination / "empty_dir").rmdir()
+                module._download_momask(source, cache)
+                self.assertEqual(target.read_bytes(), b"weights")
+                self.assertTrue((destination / "empty_dir").is_dir())
+
+                # A link is never followed, whatever it points at.
+                outside = Path(tmp) / "outside.tar"
+                outside.write_bytes(b"weights")
+                target.unlink()
+                try:
+                    target.symlink_to(outside)
+                except OSError:
+                    self.skipTest("symbolic links are not available here")
+                with self.assertRaisesRegex(RuntimeError, "symbolic link"):
+                    module._download_momask(source, cache)
+                self.assertEqual(outside.read_bytes(), b"weights")
+
+            # A download with another digest is not kept in the cache.
+            archive.unlink()
+
+            def wrong_download(output, **_kwargs):
+                build_archive(Path(output), b"something else")
+                return output
+
+            with mock.patch.dict(
+                sys.modules, {"gdown": mock.Mock(download=wrong_download)}
+            ), mock.patch.object(module, "MOMASK_SHA256", digest):
+                with self.assertRaisesRegex(RuntimeError, "not kept"):
+                    module._download_momask(source, cache)
+            self.assertEqual(list(cache.iterdir()), [])
 
     def test_momask_forwards_generation_parameters_and_cleans_output(self):
         import numpy as np
@@ -611,8 +677,9 @@ class TestMotionModelContracts(unittest.TestCase):
 
             captured = {}
 
-            def fake_subprocess(command, **_kwargs):
+            def fake_subprocess(command, **kwargs):
                 captured["command"] = command
+                captured["env"] = kwargs["env"]
                 ext = command[command.index("--ext") + 1]
                 animation = root / "generation" / ext / "animations" / "0"
                 joints = root / "generation" / ext / "joints" / "0"
@@ -649,6 +716,12 @@ class TestMotionModelContracts(unittest.TestCase):
             with mock.patch(
                 "models.gen_motion.momask_model.subprocess.run",
                 side_effect=fake_subprocess,
+            ), mock.patch.dict(
+                os.environ,
+                {
+                    "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD": "1",
+                    "A3GF_PUPPETEER_TRUST_CHECKPOINTS": "1",
+                },
             ):
                 result = model.infer(
                     "Walk and wave.",
@@ -658,6 +731,11 @@ class TestMotionModelContracts(unittest.TestCase):
                     time_steps=12,
                     in_place=True,
                 )
+            # An opt-out meant for Puppeteer must not reach MoMask, whose
+            # checkpoints load under PyTorch's default weights-only check.
+            self.assertNotIn(
+                "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", captured["env"]
+            )
             command = captured["command"]
             expected = {
                 "--seed": "31",

@@ -121,7 +121,8 @@ class MoMaskModel:
             raise RuntimeError(
                 "MoMask runtime is incomplete.\n  - "
                 + "\n  - ".join(missing)
-                + "\nRun scripts/asset_env_setup/gen_motion/install.sh first."
+                + "\nRun scripts/asset_env_setup/gen_motion/install.sh "
+                "(or install_cu128.sh on RTX 50 series GPUs) first."
             )
         self.model_path = str(root)
         self.python_bin = str(python_bin)

@@ -5,8 +5,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import shutil
+import tempfile
 import zipfile
-import zlib
 from pathlib import Path
 
 
@@ -51,17 +52,6 @@ def _cache_root() -> Path:
     return Path(configured).expanduser() if configured else base / "gamefactory3a"
 
 
-def _safe_extract(archive: Path, destination: Path) -> None:
-    destination.mkdir(parents=True, exist_ok=True)
-    root = destination.resolve()
-    with zipfile.ZipFile(archive) as bundle:
-        for item in bundle.infolist():
-            target = (destination / item.filename).resolve()
-            if target != root and root not in target.parents:
-                raise RuntimeError(f"Unsafe path in MoMask archive: {item.filename}")
-        bundle.extractall(destination)
-
-
 def _download_puppeteer(source: Path) -> list[Path]:
     from huggingface_hub import hf_hub_download
 
@@ -94,18 +84,45 @@ def _link_michelangelo(puppeteer: Path) -> None:
 
 
 def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
     with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
+        return _stream_sha256(handle)
+
+
+def _stream_sha256(handle) -> str:
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: handle.read(1 << 20), b""):
+        digest.update(chunk)
     return digest.hexdigest()
 
 
-def _verified_extract(archive: Path, destination: Path, sha256: str) -> bool:
-    """Extract ``archive`` only if it has the expected digest.
+def _member_target(destination: Path, name: str) -> Path:
+    """Path of an archive member below ``destination``.
 
-    Returns ``False`` without writing when every file already matches the
-    archive, so a rerun does not rewrite the checkpoints.
+    Refuses names that leave ``destination`` and existing symbolic links on
+    the way, so neither a comparison nor a write follows a link elsewhere.
+    """
+    root = destination.resolve()
+    target = destination / name
+    current = destination
+    for part in Path(name).parts:
+        current = current / part
+        if current.is_symlink():
+            raise RuntimeError(
+                f"Refusing to use symbolic link in the MoMask checkpoints: {current}"
+            )
+    resolved = target.resolve()
+    if resolved != root and root not in resolved.parents:
+        raise RuntimeError(f"Unsafe path in MoMask archive: {name}")
+    return target
+
+
+def _verified_extract(archive: Path, destination: Path, sha256: str) -> bool:
+    """Bring ``destination`` in line with ``archive`` if it has the digest.
+
+    Files whose SHA-256 already equals the archive member are left alone.
+    The others are first written to a staging directory and only then moved
+    into place, so a failed run does not leave half-written checkpoints.
+    Returns whether anything was written.
     """
     actual = _sha256(archive)
     if actual != sha256:
@@ -114,26 +131,36 @@ def _verified_extract(archive: Path, destination: Path, sha256: str) -> bool:
             f"{sha256}. Delete the file to download it again. If upstream "
             "published a new archive, review it and update MOMASK_SHA256."
         )
-    with zipfile.ZipFile(archive) as bundle:
-        current = True
-        for item in bundle.infolist():
-            if item.is_dir():
-                continue
-            target = destination / item.filename
-            if not target.is_file() or target.stat().st_size != item.file_size:
-                current = False
-                break
-            crc = 0
-            with target.open("rb") as handle:
-                for chunk in iter(lambda: handle.read(1 << 20), b""):
-                    crc = zlib.crc32(chunk, crc)
-            if crc != item.CRC:
-                current = False
-                break
-    if current:
-        return False
-    _safe_extract(archive, destination)
-    return True
+    destination.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=".a3gf_staging_", dir=destination.parent))
+    try:
+        with zipfile.ZipFile(archive) as bundle:
+            members = [
+                (item, _member_target(destination, item.filename))
+                for item in bundle.infolist()
+            ]
+            directories = [target for item, target in members if item.is_dir()]
+            pending: list[tuple[Path, Path]] = []
+            for item, target in members:
+                if item.is_dir():
+                    continue
+                with bundle.open(item) as member:
+                    wanted = _stream_sha256(member)
+                if target.is_file() and _sha256(target) == wanted:
+                    continue
+                staged = staging / str(len(pending))
+                with bundle.open(item) as member, staged.open("wb") as output:
+                    shutil.copyfileobj(member, output, 1 << 20)
+                pending.append((staged, target))
+        missing = [target for target in directories if not target.is_dir()]
+        for target in missing:
+            target.mkdir(parents=True, exist_ok=True)
+        for staged, target in pending:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(staged, target)
+        return bool(pending or missing)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
 
 
 def _download_momask(source: Path, cache: Path) -> list[Path]:
@@ -152,6 +179,14 @@ def _download_momask(source: Path, cache: Path) -> list[Path]:
         )
         if not result or not zipfile.is_zipfile(partial):
             raise RuntimeError(f"MoMask download is not a valid ZIP: {partial}")
+        actual = _sha256(partial)
+        if actual != MOMASK_SHA256:
+            partial.unlink()
+            raise RuntimeError(
+                f"The downloaded MoMask archive has SHA-256 {actual}, expected "
+                f"{MOMASK_SHA256}; it was not kept. If upstream published a "
+                "new archive, review it and update MOMASK_SHA256."
+            )
         partial.replace(archive)
 
     destination = source / "checkpoints/t2m"

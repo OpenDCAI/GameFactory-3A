@@ -14,9 +14,12 @@ PUPPETEER_COMMIT="1c0f9fc6ad209667a0ec5ceac9b59964938a8b51"
 MOMASK_COMMIT="94a6636c9c463b7a9414c3401a6f1b67e6c51824"
 CLIP_REF="d05afc436d78f1c48dc0dbf8e5980a9d471f35f6"
 PYTHON_VERSION="3.12"
-# MoMask imports numpy.core.umath_tests, which numpy >= 1.25 no longer loads,
-# so it keeps upstream's numpy 1.23.5. That release has no Python 3.12 wheel.
+# MoMask imports numpy.core.umath_tests, which numpy 1.26 no longer loads,
+# so it keeps the numpy 1.23.5 pin of install.sh. That release has no
+# Python 3.12 wheel.
 MOMASK_PYTHON_VERSION="3.11"
+RETARGET_PYTHON_VERSION="3.11"
+BPY_VERSION="4.2.0"
 TORCH_VERSION="2.11.0"
 TORCHVISION_VERSION="0.26.0"
 TORCHAUDIO_VERSION="2.11.0"
@@ -27,14 +30,15 @@ TORCH_SCATTER_VERSION="2.1.2"
 PYTORCH3D_REF="33824be3cbc87a7dd1db0f6a9a9de9ac81b2d0ba"  # v0.7.9
 CONSTRAINTS="${SCRIPT_DIR}/constraints_cu128.txt"
 MOMASK_CONSTRAINTS="${SCRIPT_DIR}/constraints_momask_cu128.txt"
+ENV_MARKER=".a3gf_install_cu128"
 
 usage() {
   cat <<'EOF'
 Usage: bash scripts/asset_env_setup/gen_motion/install_cu128.sh [options]
 
-Install the pinned Puppeteer, MoMask and Blender-retarget runtimes for
-PyTorch 2.11.0 + CUDA 12.8 on Linux or WSL2. flash-attn and pytorch3d are
-compiled from source for the selected CUDA architectures.
+Install the pinned Puppeteer and MoMask runtimes for PyTorch 2.11.0 +
+CUDA 12.8, and the Blender-retarget runtime, on Linux or WSL2. flash-attn and
+pytorch3d are compiled from source for the selected CUDA architectures.
 
 Options:
   --skip-weights     do not download checkpoints
@@ -53,14 +57,16 @@ Optional environment variables:
   A3GF_PUPPETEER_ENV   Conda environment name (default: gamefactory3a-puppeteer)
   A3GF_MOMASK_ENV      Conda environment name (default: gamefactory3a-momask)
   A3GF_RETARGET_ENV    Conda environment name (default: gamefactory3a-retarget-bpy)
+  A3GF_ADOPT_ENVS      set to 1 to take over existing unmarked environments
   MAX_JOBS             extension build jobs (default: 4)
 
-An existing Puppeteer or MoMask environment is reused only if this installer
-created it (it leaves a marker file in the environment). To keep cu118
-environments built by install.sh, give these other names with
-A3GF_PUPPETEER_ENV / A3GF_MOMASK_ENV. A3GF_ADOPT_ENVS=1 lets the installer
-take over unmarked environments that already have the expected Python
-(3.12 / 3.11) and PyTorch 2.11.0+cu128.
+Environment names are looked up in conda's envs_dirs. The installer changes an
+existing environment only if it created it (it leaves the marker file
+.a3gf_install_cu128 inside). An unmarked retarget environment that already has
+Python 3.11 and bpy 4.2.0 is used as it is. Anything else is refused: remove
+it, choose another name, or set A3GF_ADOPT_ENVS=1 if it already has the
+expected Python (and, for Puppeteer and MoMask, PyTorch 2.11.0+cu128).
+install.sh refuses the Puppeteer and MoMask environments created here.
 
 The downloaded weights have their own licences; several allow non-commercial
 use only. See docs/blackwell-port.md before using output outside research.
@@ -96,6 +102,12 @@ CONDA_BIN="${A3GF_CONDA_BIN:-${CONDA_EXE:-$(command -v conda || true)}}"
   echo "Conda was not found. Install Miniforge or set A3GF_CONDA_BIN." >&2
   exit 2
 }
+# Conda's own interpreter parses conda's JSON output below.
+CONDA_PYTHON="$("${CONDA_BIN}" info --base)/bin/python"
+[[ -x "${CONDA_PYTHON}" ]] || {
+  echo "Conda's base interpreter was not found: ${CONDA_PYTHON}" >&2
+  exit 2
+}
 command -v git >/dev/null 2>&1 || {
   echo "Git is required to clone Puppeteer and MoMask." >&2
   exit 2
@@ -127,10 +139,6 @@ export CONDA_PKGS_DIRS="${CACHE_ROOT}/conda-pkgs"
 export CONDA_CHANNEL_PRIORITY="strict"
 export MAX_JOBS="${MAX_JOBS:-4}"
 
-mkdir -p "${RUNTIME_ROOT}/sources" "${RUNTIME_ROOT}/test_assets" \
-  "${RUNTIME_ROOT}/logs" "${HF_HOME}" "${PIP_CACHE_DIR}" \
-  "${TORCH_HOME}" "${CONDA_PKGS_DIRS}"
-
 clone_pinned() {
   local url="$1" destination="$2" commit="$3"
   if [[ -d "${destination}/.git" ]] && \
@@ -143,137 +151,201 @@ clone_pinned() {
   git -C "${destination}" checkout --detach "${commit}"
 }
 
-# Print the path of a named conda environment, or nothing when it is absent.
-# Fails when conda cannot list environments, so that a failed lookup is never
-# read as "absent" (conda create -y replaces an existing environment).
-env_prefix() {
-  local listing
-  listing="$("${CONDA_BIN}" env list --json)" || return 1
-  [[ "${listing}" == *'"envs"'* ]] || return 1
-  printf '%s\n' "${listing}" | awk -v name="$1" -F'"' '
-    /"envs_details"/ { done = 1 }
-    !done && NF >= 3 {
-      n = split($2, parts, "/")
-      if (n >= 2 && parts[n] == name && parts[n - 1] == "envs") { found = $2 }
-    }
-    END { if (found != "") print found }'
+# --- Environment ownership --------------------------------------------------
+# Every environment is resolved once to an absolute path, and that path is
+# used (with -p) for each later check and write. Each role ends up with one of
+# these actions:
+#   create  path is free, or holds only our marker from an interrupted run
+#   own     environment carries our marker for this role
+#   adopt   unmarked, matching stack, and A3GF_ADOPT_ENVS=1
+#   reuse   unmarked compatible retarget environment; used without changes
+declare -A ENV_NAME ENV_PREFIX ENV_STATE ENV_ACTION ENV_PYTHON ENV_VARIABLE
+
+marker_value() {
+  case "$1" in
+    retarget) printf 'retarget python==%s bpy==%s' "${RETARGET_PYTHON_VERSION}" "${BPY_VERSION}" ;;
+    *) printf '%s python==%s torch==%s+%s' "$1" "${ENV_PYTHON[$1]}" "${TORCH_VERSION}" "${CUDA_TAG}" ;;
+  esac
 }
 
-env_exists() {
-  local prefix
-  prefix="$(env_prefix "$1")" || {
-    echo "Could not list conda environments with ${CONDA_BIN}." >&2
-    exit 2
-  }
-  [[ -n "${prefix}" ]]
+# Print "<state><TAB><path>" for the environment `conda ... -n <name>` would
+# use: the first envs_dirs entry holding it, else the first envs_dirs entry.
+# state is absent, env, or claimed (a directory holding only our marker).
+# Fails when conda cannot be queried, when the name exists in more than one
+# envs_dirs entry, or when the path is something else.
+resolve_env() {
+  "${CONDA_BIN}" info --json | \
+    A3GF_ENV_NAME="$1" A3GF_ENV_MARKER="${ENV_MARKER}" "${CONDA_PYTHON}" -c '
+import json, os, sys
+
+name = os.environ["A3GF_ENV_NAME"]
+if not name or name in (".", "..") or name.startswith("-") or any(c in name for c in "/\\\t\n"):
+    sys.exit("invalid conda environment name: %r" % name)
+directories = list(dict.fromkeys(
+    os.path.realpath(os.path.expanduser(d)) for d in json.load(sys.stdin).get("envs_dirs") or []
+))
+if not directories:
+    sys.exit("conda reports no envs_dirs")
+candidates = [os.path.join(d, name) for d in directories]
+existing = [c for c in candidates if os.path.lexists(c)]
+if len(existing) > 1:
+    sys.exit("environment name %r exists in more than one envs_dirs entry: %s" % (name, ", ".join(existing)))
+if not existing:
+    print("absent\t" + candidates[0])
+    sys.exit(0)
+path = existing[0]
+if os.path.islink(path) or not os.path.isdir(path):
+    sys.exit("%s exists but is not a directory" % path)
+if os.path.isdir(os.path.join(path, "conda-meta")):
+    print("env\t" + path)
+elif os.path.isfile(os.path.join(path, os.environ["A3GF_ENV_MARKER"])):
+    print("claimed\t" + path)
+else:
+    sys.exit("%s exists but is not a conda environment" % path)
+'
 }
 
 # `conda run` does not forward stdin; pass code with -c or as a file.
 env_run() {
-  local environment="$1"
+  local role="$1"
   shift
-  "${CONDA_BIN}" run --no-capture-output -n "${environment}" "$@"
+  "${CONDA_BIN}" run --no-capture-output -p "${ENV_PREFIX[${role}]}" "$@"
 }
 
-# Puppeteer pip installs resolve against the committed pins. The file is
-# passed as an argument because pip splits PIP_CONSTRAINT on whitespace.
-puppeteer_pip() {
-  env_run "${PUPPETEER_ENV}" python -m pip install \
-    -c "${CONSTRAINTS}" \
-    --extra-index-url "https://download.pytorch.org/whl/${CUDA_TAG}" "$@"
+has_marker() {
+  local file="${ENV_PREFIX[$1]}/${ENV_MARKER}"
+  [[ -f "${file}" ]] && [[ "$(cat "${file}")" == "$(marker_value "$1")" ]]
 }
 
-PUPPETEER_SRC="${RUNTIME_ROOT}/sources/Puppeteer"
-clone_pinned https://github.com/Seed3D/Puppeteer.git \
-  "${PUPPETEER_SRC}" "${PUPPETEER_COMMIT}"
-git -C "${PUPPETEER_SRC}" submodule update --init --recursive
-
-# The installer only writes into GPU environments it created itself. Each one
-# carries a marker file naming its role, so an interrupted install can resume
-# while an environment built for something else (for example the cu118
-# environments that install.sh creates by the same names) is refused.
-ENV_MARKER=".a3gf_install_cu128"
-
-env_marker_value() {
-  printf '%s python==%s torch==%s+%s' "$1" "$2" "${TORCH_VERSION}" "${CUDA_TAG}"
-}
-
-# Read-only: exits unless <environment> is absent, marked for <role>, or
-# explicitly adopted with A3GF_ADOPT_ENVS=1 and already a matching stack.
-check_gpu_env() {
-  local environment="$1" role="$2" python_version="$3" variable="$4" prefix
-  prefix="$(env_prefix "${environment}")" || {
-    echo "Could not list conda environments with ${CONDA_BIN}." >&2
-    exit 2
-  }
-  if [[ -z "${prefix}" ]]; then
-    if "${CONDA_BIN}" run -n "${environment}" python -c pass >/dev/null 2>&1; then
-      echo "Conda can run '${environment}' but does not list it; refusing to create over it." >&2
-      exit 2
-    fi
-    return 0
-  fi
-  if [[ -f "${prefix}/${ENV_MARKER}" ]] && \
-     [[ "$(cat "${prefix}/${ENV_MARKER}")" == "$(env_marker_value "${role}" "${python_version}")" ]]; then
-    return 0
-  fi
-  if [[ "${A3GF_ADOPT_ENVS:-0}" == "1" ]] && \
-     A3GF_EXPECT_PYTHON="${python_version}" \
-     A3GF_EXPECT_TORCH="${TORCH_VERSION}+${CUDA_TAG}" \
-     env_run "${environment}" python -c '
+# Does the existing environment already hold the stack this role needs?
+stack_matches() {
+  local role="$1" need_bpy="${2:-0}" library_path="${LD_LIBRARY_PATH:-}"
+  # The bpy wheel needs the environment's own lib directory to import, as the
+  # retarget pipeline sets it.
+  [[ "${role}" != "retarget" ]] || \
+    library_path="${ENV_PREFIX[${role}]}/lib${library_path:+:${library_path}}"
+  LD_LIBRARY_PATH="${library_path}" \
+  A3GF_ROLE="${role}" A3GF_NEED_BPY="${need_bpy}" \
+  A3GF_EXPECT_PYTHON="${ENV_PYTHON[${role}]}" \
+  A3GF_EXPECT_TORCH="${TORCH_VERSION}+${CUDA_TAG}" \
+  A3GF_EXPECT_BPY="${BPY_VERSION}" \
+  env_run "${role}" python -c '
 import os, sys
 have_python = "%d.%d" % sys.version_info[:2]
 if have_python != os.environ["A3GF_EXPECT_PYTHON"]:
     sys.exit("Python %s (needs %s)" % (have_python, os.environ["A3GF_EXPECT_PYTHON"]))
+if os.environ["A3GF_ROLE"] == "retarget":
+    if os.environ["A3GF_NEED_BPY"] == "1":
+        try:
+            import bpy
+        except Exception as exc:
+            sys.exit("bpy cannot be imported: %s" % exc)
+        if bpy.app.version_string.split()[0] != os.environ["A3GF_EXPECT_BPY"]:
+            sys.exit("bpy %s (needs %s)" % (bpy.app.version_string, os.environ["A3GF_EXPECT_BPY"]))
+    sys.exit(0)
 try:
     import torch
 except Exception as exc:
     sys.exit("torch cannot be imported: %s" % exc)
 if torch.__version__ != os.environ["A3GF_EXPECT_TORCH"]:
     sys.exit("torch %s (needs %s)" % (torch.__version__, os.environ["A3GF_EXPECT_TORCH"]))
-'; then
-    return 0
-  fi
-  echo "Conda environment '${environment}' exists but was not created by this installer for ${role}." >&2
-  echo "Remove it, choose another name with ${variable}, or set A3GF_ADOPT_ENVS=1 if it" >&2
-  echo "already is a Python ${python_version} / PyTorch ${TORCH_VERSION}+${CUDA_TAG} environment for ${role}." >&2
-  exit 2
+'
 }
 
-# Create <environment> if absent and mark it. Call only after check_gpu_env.
-prepare_gpu_env() {
-  local environment="$1" role="$2" python_version="$3" prefix
-  if ! env_exists "${environment}"; then
-    "${CONDA_BIN}" create -n "${environment}" -y --override-channels \
-      -c conda-forge "python=${python_version}" pip
-  fi
-  prefix="$(env_prefix "${environment}")"
-  [[ -n "${prefix}" ]] || {
-    echo "Conda environment '${environment}' was not found after creation." >&2
+# Read-only. Decides the action for one role or exits.
+preflight_env() {
+  local role="$1" resolved
+  ENV_NAME[${role}]="$2"
+  ENV_PYTHON[${role}]="$3"
+  ENV_VARIABLE[${role}]="$4"
+  resolved="$(resolve_env "$2")" || {
+    echo "Could not resolve conda environment '$2' (${4}) with ${CONDA_BIN}." >&2
     exit 2
   }
-  env_marker_value "${role}" "${python_version}" > "${prefix}/${ENV_MARKER}"
+  ENV_STATE[${role}]="${resolved%%$'\t'*}"
+  ENV_PREFIX[${role}]="${resolved#*$'\t'}"
+  case "${ENV_STATE[${role}]}" in
+    absent) ENV_ACTION[${role}]=create; return ;;
+    claimed)
+      if has_marker "${role}"; then ENV_ACTION[${role}]=create; return; fi ;;
+    env)
+      if has_marker "${role}"; then ENV_ACTION[${role}]=own; return; fi
+      if [[ "${role}" == "retarget" ]] && stack_matches retarget 1 >/dev/null 2>&1; then
+        ENV_ACTION[${role}]=reuse; return
+      fi
+      if [[ "${A3GF_ADOPT_ENVS:-0}" == "1" ]] && stack_matches "${role}"; then
+        ENV_ACTION[${role}]=adopt; return
+      fi ;;
+  esac
+  echo "Conda environment '$2' (${ENV_PREFIX[${role}]}) exists but was not created by this installer for ${role}." >&2
+  echo "Remove it, choose another name with $4, or set A3GF_ADOPT_ENVS=1 if it already" >&2
+  echo "has the Python (and PyTorch) version this installer uses for ${role}." >&2
+  exit 2
 }
 
-# Validate every target before the first change to any of them.
-ENV_NAMES=("${PUPPETEER_ENV}")
-[[ "${INSTALL_MOMASK}" -eq 1 ]] && ENV_NAMES+=("${MOMASK_ENV}")
-[[ "${INSTALL_RETARGET}" -eq 1 ]] && ENV_NAMES+=("${RETARGET_ENV}")
-if [[ "$(printf '%s\n' "${ENV_NAMES[@]}" | sort | uniq -d | wc -l)" -ne 0 ]]; then
-  echo "The Puppeteer, MoMask and retarget environments need distinct names: ${ENV_NAMES[*]}" >&2
+# First write to an environment. A new path is claimed with a plain mkdir,
+# which fails if anything appeared there since the preflight; conda create -y
+# would replace an environment that it finds.
+claim_env() {
+  local role="$1" prefix="${ENV_PREFIX[$1]}"
+  case "${ENV_ACTION[${role}]}" in
+    create)
+      if [[ "${ENV_STATE[${role}]}" == "absent" ]]; then
+        mkdir -p "$(dirname "${prefix}")"
+        mkdir "${prefix}" || {
+          echo "${prefix} appeared while the installer was running; nothing was changed there." >&2
+          exit 2
+        }
+        marker_value "${role}" > "${prefix}/${ENV_MARKER}"
+      fi
+      "${CONDA_BIN}" create -p "${prefix}" -y --override-channels \
+        -c conda-forge "python=${ENV_PYTHON[${role}]}" pip
+      ;;
+    adopt) marker_value "${role}" > "${prefix}/${ENV_MARKER}" ;;
+  esac
+}
+
+# Validate every target before the first change to anything.
+ROLES=(puppeteer)
+[[ "${INSTALL_MOMASK}" -eq 1 ]] && ROLES+=(momask)
+[[ "${INSTALL_RETARGET}" -eq 1 ]] && ROLES+=(retarget)
+preflight_env puppeteer "${PUPPETEER_ENV}" "${PYTHON_VERSION}" A3GF_PUPPETEER_ENV
+if [[ "${INSTALL_MOMASK}" -eq 1 ]]; then
+  preflight_env momask "${MOMASK_ENV}" "${MOMASK_PYTHON_VERSION}" A3GF_MOMASK_ENV
+fi
+if [[ "${INSTALL_RETARGET}" -eq 1 ]]; then
+  preflight_env retarget "${RETARGET_ENV}" "${RETARGET_PYTHON_VERSION}" A3GF_RETARGET_ENV
+fi
+if [[ "$(for role in "${ROLES[@]}"; do printf '%s\n' "${ENV_PREFIX[${role}]}"; done | sort | uniq -d | wc -l)" -ne 0 ]]; then
+  echo "The Puppeteer, MoMask and retarget environments need distinct names." >&2
   exit 2
 fi
-check_gpu_env "${PUPPETEER_ENV}" puppeteer "${PYTHON_VERSION}" A3GF_PUPPETEER_ENV
-if [[ "${INSTALL_MOMASK}" -eq 1 ]]; then
-  check_gpu_env "${MOMASK_ENV}" momask "${MOMASK_PYTHON_VERSION}" A3GF_MOMASK_ENV
-fi
+for role in "${ROLES[@]}"; do
+  echo "Environment for ${role}: ${ENV_PREFIX[${role}]} (${ENV_ACTION[${role}]})"
+done
 
-prepare_gpu_env "${PUPPETEER_ENV}" puppeteer "${PYTHON_VERSION}"
-if [[ "${INSTALL_MOMASK}" -eq 1 ]]; then
-  prepare_gpu_env "${MOMASK_ENV}" momask "${MOMASK_PYTHON_VERSION}"
-fi
+mkdir -p "${RUNTIME_ROOT}/sources" "${RUNTIME_ROOT}/test_assets" \
+  "${RUNTIME_ROOT}/logs" "${HF_HOME}" "${PIP_CACHE_DIR}" \
+  "${TORCH_HOME}" "${CONDA_PKGS_DIRS}"
+for role in "${ROLES[@]}"; do
+  claim_env "${role}"
+done
 
-"${CONDA_BIN}" install -n "${PUPPETEER_ENV}" -y --override-channels \
+# --- Puppeteer --------------------------------------------------------------
+PUPPETEER_SRC="${RUNTIME_ROOT}/sources/Puppeteer"
+clone_pinned https://github.com/Seed3D/Puppeteer.git \
+  "${PUPPETEER_SRC}" "${PUPPETEER_COMMIT}"
+git -C "${PUPPETEER_SRC}" submodule update --init --recursive
+
+# Puppeteer pip installs resolve against the committed pins. The file is
+# passed as an argument because pip splits PIP_CONSTRAINT on whitespace.
+puppeteer_pip() {
+  env_run puppeteer python -m pip install \
+    -c "${CONSTRAINTS}" \
+    --extra-index-url "https://download.pytorch.org/whl/${CUDA_TAG}" "$@"
+}
+
+"${CONDA_BIN}" install -p "${ENV_PREFIX[puppeteer]}" -y --override-channels \
   -c conda-forge \
   "python=${PYTHON_VERSION}" pip "cmake=4.5.1" "ninja=1.13.2" \
   "gcc_linux-64=13.4.0" "gxx_linux-64=13.4.0" \
@@ -302,7 +374,8 @@ puppeteer_pip -r "${PUPPETEER_REQUIREMENTS}"
 # TORCH_CUDA_ARCH_LIST with entries PyTorch 2.11 rejects ("Unknown CUDA arch
 # (10.1)") unless the variable is already set, so it is set here. A marker
 # file records what each build targeted: a changed architecture list rebuilds
-# instead of reusing an installed or cached wheel.
+# instead of reusing an installed or cached wheel. The marker is removed
+# again if the GPU check at the end fails.
 export TORCH_CUDA_ARCH_LIST="${CUDA_ARCH_LIST}"
 export FLASH_ATTN_CUDA_ARCHS="${CUDA_ARCH_LIST//./}"
 export FLASH_ATTENTION_FORCE_BUILD=TRUE
@@ -311,53 +384,67 @@ export A3GF_CONSTRAINTS="${CONSTRAINTS}"
 export A3GF_BUILD_TAG="torch==${TORCH_VERSION}+${CUDA_TAG} archs=${CUDA_ARCH_LIST}"
 
 build_from_source() {
-  # $1 importable module, $2 pip requirement
-  A3GF_BUILD_MODULE="$1" A3GF_BUILD_REQUIREMENT="$2" \
-  env_run "${PUPPETEER_ENV}" bash -c '
+  # $1 marker name, $2 pip requirement, $3 statement that loads the compiled
+  # extension, $4 optional package to keep pip from taking as a wheel
+  A3GF_BUILD_NAME="$1" A3GF_BUILD_REQUIREMENT="$2" A3GF_BUILD_PROBE="$3" \
+  A3GF_BUILD_NO_BINARY="${4:-}" \
+  env_run puppeteer bash -c '
     set -euo pipefail
     export CUDA_HOME="${CONDA_PREFIX}"
-    marker="${CONDA_PREFIX}/.a3gf_build_${A3GF_BUILD_MODULE}"
+    marker="${CONDA_PREFIX}/.a3gf_build_${A3GF_BUILD_NAME}"
     want="${A3GF_BUILD_REQUIREMENT} ${A3GF_BUILD_TAG}"
     if [[ -f "${marker}" ]] && [[ "$(cat "${marker}")" == "${want}" ]] && \
-       python -c "import ${A3GF_BUILD_MODULE}" >/dev/null 2>&1; then
+       python -c "${A3GF_BUILD_PROBE}" >/dev/null 2>&1; then
       echo "Already built: ${want}"
       exit 0
     fi
     rm -f "${marker}"
+    extra=()
+    [[ -z "${A3GF_BUILD_NO_BINARY}" ]] || extra=(--no-binary "${A3GF_BUILD_NO_BINARY}")
     python -m pip install -c "${A3GF_CONSTRAINTS}" "${A3GF_BUILD_REQUIREMENT}" \
       --no-build-isolation --no-deps --no-cache-dir --force-reinstall \
-      --no-binary flash-attn
+      ${extra[@]+"${extra[@]}"}
+    python -c "${A3GF_BUILD_PROBE}"
     printf "%s" "${want}" > "${marker}"
   '
 }
 
-build_from_source flash_attn "flash-attn==${FLASH_ATTN_VERSION}"
+build_from_source flash_attn "flash-attn==${FLASH_ATTN_VERSION}" \
+  "from flash_attn import flash_attn_func" flash-attn
 puppeteer_pip "torch-scatter==${TORCH_SCATTER_VERSION}" \
   -f "https://data.pyg.org/whl/torch-${TORCH_VERSION}+${CUDA_TAG}.html"
 if [[ "${BUILD_PYTORCH3D}" -eq 1 ]]; then
   build_from_source pytorch3d \
-    "pytorch3d @ git+https://github.com/facebookresearch/pytorch3d.git@${PYTORCH3D_REF}"
+    "pytorch3d @ git+https://github.com/facebookresearch/pytorch3d.git@${PYTORCH3D_REF}" \
+    "import torch; from pytorch3d import _C"
 fi
 
+MICHELANGELO="${PUPPETEER_SRC}/skinning/third_partys/Michelangelo"
+[[ -e "${MICHELANGELO}" ]] || \
+  ln -s ../../skeleton/third_partys/Michelangelo "${MICHELANGELO}"
+
+# --- Retarget ---------------------------------------------------------------
 if [[ "${INSTALL_RETARGET}" -eq 1 ]]; then
-  env_exists "${RETARGET_ENV}" || \
-    "${CONDA_BIN}" create -n "${RETARGET_ENV}" -y -c conda-forge \
-      "python=3.11" pip
-  "${CONDA_BIN}" install -n "${RETARGET_ENV}" -y -c conda-forge \
-    "python=3.11" pip xorg-libsm xorg-libxext xorg-libxrender xorg-libxi \
-    libxkbcommon
-  env_run "${RETARGET_ENV}" python -m pip install \
-    "bpy==4.2.0" "numpy<2" "trimesh>=4.2"
+  if [[ "${ENV_ACTION[retarget]}" == "reuse" ]]; then
+    echo "Using the existing retarget environment unchanged: ${ENV_PREFIX[retarget]}"
+  else
+    "${CONDA_BIN}" install -p "${ENV_PREFIX[retarget]}" -y -c conda-forge \
+      "python=${RETARGET_PYTHON_VERSION}" pip \
+      xorg-libsm xorg-libxext xorg-libxrender xorg-libxi libxkbcommon
+    env_run retarget python -m pip install \
+      "bpy==${BPY_VERSION}" "numpy<2" "trimesh>=4.2"
+  fi
 fi
 
+# --- MoMask -----------------------------------------------------------------
 MOMASK_SRC="${RUNTIME_ROOT}/sources/momask-codes"
 if [[ "${INSTALL_MOMASK}" -eq 1 ]]; then
   clone_pinned https://github.com/EricGuo5513/momask-codes.git \
     "${MOMASK_SRC}" "${MOMASK_COMMIT}"
-  "${CONDA_BIN}" install -n "${MOMASK_ENV}" -y --override-channels \
+  "${CONDA_BIN}" install -p "${ENV_PREFIX[momask]}" -y --override-channels \
     -c conda-forge "python=${MOMASK_PYTHON_VERSION}" pip ffmpeg "numpy=1.23.5"
   momask_pip() {
-    env_run "${MOMASK_ENV}" python -m pip install \
+    env_run momask python -m pip install \
       -c "${MOMASK_CONSTRAINTS}" \
       --extra-index-url "https://download.pytorch.org/whl/${CUDA_TAG}" "$@"
   }
@@ -366,51 +453,53 @@ if [[ "${INSTALL_MOMASK}" -eq 1 ]]; then
     "torchvision==${TORCHVISION_VERSION}+${CUDA_TAG}" \
     "torchaudio==${TORCHAUDIO_VERSION}+${CUDA_TAG}"
   momask_pip "setuptools==69.5.1" "wheel==0.43.0"
-  # Same list as install.sh except: chumpy (not imported by any MoMask module)
-  # and gdown (4.7.1 can no longer fetch the weights archive from Google
-  # Drive).
+  # Same list as install.sh except chumpy, which no MoMask module imports.
   momask_pip \
     "numpy==1.23.5" "einops==0.6.1" "ffmpy==0.3.1" "ftfy==6.1.1" \
     "gdown==6.5.2" "Pillow>=9.2,<11" "PyYAML>=6" scipy scikit-learn \
     scikit-image "matplotlib>=3.6,<3.8" tqdm trimesh \
     "vector-quantize-pytorch==1.6.30" smplx huggingface_hub \
     "requests>=2.32,<3" "urllib3>=2.2,<3" "certifi>=2024"
-  # CLIP always reports version 1.0, so pip would keep another commit that
-  # is already installed. Compare the recorded commit instead.
-  CLIP_INSTALLED="$(env_run "${MOMASK_ENV}" python -c '
+  # CLIP always reports version 1.0, so pip would keep whatever CLIP is
+  # already installed. Compare the commit pip recorded instead.
+  clip_commit() {
+    env_run momask python -c '
 import json
 from importlib import metadata
 try:
     record = json.loads(metadata.distribution("clip").read_text("direct_url.json") or "{}")
 except metadata.PackageNotFoundError:
-    record = {}
-print(record.get("vcs_info", {}).get("commit_id", "none"))
-')"
-  if [[ "${CLIP_INSTALLED}" != "${CLIP_REF}" ]]; then
-    [[ "${CLIP_INSTALLED}" == "none" ]] || \
-      env_run "${MOMASK_ENV}" python -m pip uninstall -y clip
-    momask_pip --no-build-isolation \
-      "clip @ git+https://github.com/openai/CLIP.git@${CLIP_REF}"
+    print("missing")
+else:
+    print(record.get("vcs_info", {}).get("commit_id") or "unknown")
+'
+  }
+  CLIP_REQUIREMENT="clip @ git+https://github.com/openai/CLIP.git@${CLIP_REF}"
+  CLIP_INSTALLED="$(clip_commit)"
+  if [[ "${CLIP_INSTALLED}" == "missing" ]]; then
+    momask_pip --no-build-isolation "${CLIP_REQUIREMENT}"
+  elif [[ "${CLIP_INSTALLED}" != "${CLIP_REF}" ]]; then
+    momask_pip --no-build-isolation --no-deps --force-reinstall "${CLIP_REQUIREMENT}"
   fi
+  [[ "$(clip_commit)" == "${CLIP_REF}" ]] || {
+    echo "CLIP is not installed at the pinned commit ${CLIP_REF}." >&2
+    exit 1
+  }
 fi
 
-MICHELANGELO="${PUPPETEER_SRC}/skinning/third_partys/Michelangelo"
-[[ -e "${MICHELANGELO}" ]] || \
-  ln -s ../../skeleton/third_partys/Michelangelo "${MICHELANGELO}"
-
+# --- Weights ----------------------------------------------------------------
 if [[ "${DOWNLOAD_WEIGHTS}" -eq 1 ]]; then
-  env_run "${PUPPETEER_ENV}" python \
-    "${SCRIPT_DIR}/download_weights.py" --skip-momask
+  env_run puppeteer python "${SCRIPT_DIR}/download_weights.py" --skip-momask
   if [[ "${INSTALL_MOMASK}" -eq 1 ]]; then
-    env_run "${MOMASK_ENV}" python \
-      "${SCRIPT_DIR}/download_weights.py" --skip-puppeteer
+    env_run momask python "${SCRIPT_DIR}/download_weights.py" --skip-puppeteer
   fi
 fi
 
+# --- GPU checks -------------------------------------------------------------
 # Fail here, not at the first rig, if the GPU cannot run what was built. Each
 # check calls into the compiled extension and reads the result back.
-A3GF_CHECK_PYTORCH3D="${BUILD_PYTORCH3D}" \
-env_run "${PUPPETEER_ENV}" python -c '
+if ! A3GF_CHECK_PYTORCH3D="${BUILD_PYTORCH3D}" \
+  env_run puppeteer python -c '
 import os
 import torch, torch_scatter
 from flash_attn import flash_attn_func
@@ -432,11 +521,16 @@ if os.environ["A3GF_CHECK_PYTORCH3D"] == "1":
     nearest = knn_points(points, points, K=2).idx[0, :, 1].tolist()
     assert nearest == [1, 0, 1], nearest
     print("pytorch3d ran on the GPU")
-'
+'; then
+  rm -f "${ENV_PREFIX[puppeteer]}/.a3gf_build_flash_attn" \
+    "${ENV_PREFIX[puppeteer]}/.a3gf_build_pytorch3d"
+  echo "The Puppeteer GPU check failed. flash-attn and pytorch3d will be rebuilt on the next run." >&2
+  exit 1
+fi
 
 if [[ "${INSTALL_MOMASK}" -eq 1 ]]; then
-  env_run "${MOMASK_ENV}" python -c '
-import numpy.core.umath_tests  # imported by MoMask; fails on numpy >= 1.25
+  env_run momask python -c '
+import numpy.core.umath_tests  # imported by MoMask; fails on numpy 1.26
 import clip, torch
 assert torch.cuda.is_available(), "CUDA is not available to PyTorch"
 layer = torch.nn.TransformerEncoderLayer(64, 4, 128, batch_first=True).cuda().eval()
@@ -447,22 +541,20 @@ print("MoMask environment: torch", torch.__version__, "ran a transformer layer o
 '
 fi
 
-PUPPETEER_PYTHON="$(env_run "${PUPPETEER_ENV}" python -c 'import sys; print(sys.executable)')"
+# --- Summary ----------------------------------------------------------------
 echo "Motion runtimes (${CUDA_TAG}) are ready under ${RUNTIME_ROOT}."
 echo
 echo "Before running the real pipeline:"
 printf '  export A3GF_RUNTIME_ROOT=%q\n' "${RUNTIME_ROOT}"
 printf '  export A3GF_CACHE_ROOT=%q\n' "${CACHE_ROOT}"
 printf '  export A3GF_PUPPETEER_MODEL_PATH=%q\n' "${PUPPETEER_SRC}"
-printf '  export A3GF_PUPPETEER_PYTHON=%q\n' "${PUPPETEER_PYTHON}"
+printf '  export A3GF_PUPPETEER_PYTHON=%q\n' "${ENV_PREFIX[puppeteer]}/bin/python"
 if [[ "${INSTALL_RETARGET}" -eq 1 ]]; then
-  RETARGET_PYTHON="$(env_run "${RETARGET_ENV}" python -c 'import sys; print(sys.executable)')"
-  printf '  export A3GF_RETARGET_BPY_PYTHON=%q\n' "${RETARGET_PYTHON}"
+  printf '  export A3GF_RETARGET_BPY_PYTHON=%q\n' "${ENV_PREFIX[retarget]}/bin/python"
 fi
 if [[ "${INSTALL_MOMASK}" -eq 1 ]]; then
-  MOMASK_PYTHON="$(env_run "${MOMASK_ENV}" python -c 'import sys; print(sys.executable)')"
   printf '  export A3GF_MOMASK_MODEL_PATH=%q\n' "${MOMASK_SRC}"
-  printf '  export A3GF_MOMASK_PYTHON=%q\n' "${MOMASK_PYTHON}"
+  printf '  export A3GF_MOMASK_PYTHON=%q\n' "${ENV_PREFIX[momask]}/bin/python"
 fi
 cat <<'EOF'
 
@@ -476,10 +568,10 @@ EOF
 if [[ "${DOWNLOAD_WEIGHTS}" -eq 0 ]]; then
   echo
   echo "Download weights later with:"
-  printf '  %q run -n %q python %q --skip-momask\n' \
-    "${CONDA_BIN}" "${PUPPETEER_ENV}" "${SCRIPT_DIR}/download_weights.py"
+  printf '  %q run -p %q python %q --skip-momask\n' \
+    "${CONDA_BIN}" "${ENV_PREFIX[puppeteer]}" "${SCRIPT_DIR}/download_weights.py"
   if [[ "${INSTALL_MOMASK}" -eq 1 ]]; then
-    printf '  %q run -n %q python %q --skip-puppeteer\n' \
-      "${CONDA_BIN}" "${MOMASK_ENV}" "${SCRIPT_DIR}/download_weights.py"
+    printf '  %q run -p %q python %q --skip-puppeteer\n' \
+      "${CONDA_BIN}" "${ENV_PREFIX[momask]}" "${SCRIPT_DIR}/download_weights.py"
   fi
 fi
