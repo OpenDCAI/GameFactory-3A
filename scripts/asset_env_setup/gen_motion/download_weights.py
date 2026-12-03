@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import zipfile
+import zlib
 from pathlib import Path
 
 
@@ -32,6 +34,9 @@ PUPPETEER_FILES = (
     ),
 )
 MOMASK_FILE_ID = "1vXS7SHJBgWPt59wupQ5UUzhFObrnGkQ0"
+# SHA-256 of momask_humanml3d_models.zip (188067025 bytes) as served on
+# 2026-12-03. The archive is unpacked next to code that loads it with torch.
+MOMASK_SHA256 = "3ed737fe352c4cdc671b0c133d6c0090690468d58832bd883686188d5f333ec7"
 
 
 def _data_root() -> Path:
@@ -88,11 +93,54 @@ def _link_michelangelo(puppeteer: Path) -> None:
         ) from exc
 
 
-def _download_momask(source: Path, cache: Path) -> list[Path]:
-    import gdown
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
+
+def _verified_extract(archive: Path, destination: Path, sha256: str) -> bool:
+    """Extract ``archive`` only if it has the expected digest.
+
+    Returns ``False`` without writing when every file already matches the
+    archive, so a rerun does not rewrite the checkpoints.
+    """
+    actual = _sha256(archive)
+    if actual != sha256:
+        raise RuntimeError(
+            f"MoMask archive {archive} has SHA-256 {actual}, expected "
+            f"{sha256}. Delete the file to download it again. If upstream "
+            "published a new archive, review it and update MOMASK_SHA256."
+        )
+    with zipfile.ZipFile(archive) as bundle:
+        current = True
+        for item in bundle.infolist():
+            if item.is_dir():
+                continue
+            target = destination / item.filename
+            if not target.is_file() or target.stat().st_size != item.file_size:
+                current = False
+                break
+            crc = 0
+            with target.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    crc = zlib.crc32(chunk, crc)
+            if crc != item.CRC:
+                current = False
+                break
+    if current:
+        return False
+    _safe_extract(archive, destination)
+    return True
+
+
+def _download_momask(source: Path, cache: Path) -> list[Path]:
     archive = cache / "momask_humanml3d_models.zip"
     if not archive.is_file() or not zipfile.is_zipfile(archive):
+        import gdown
+
         partial = archive.with_suffix(".zip.partial")
         partial.parent.mkdir(parents=True, exist_ok=True)
         print("[weights] MoMask HumanML3D archive")
@@ -107,8 +155,10 @@ def _download_momask(source: Path, cache: Path) -> list[Path]:
         partial.replace(archive)
 
     destination = source / "checkpoints/t2m"
-    print(f"[weights] extracting HumanML3D models -> {destination}")
-    _safe_extract(archive, destination)
+    if _verified_extract(archive, destination, MOMASK_SHA256):
+        print(f"[weights] extracted HumanML3D models -> {destination}")
+    else:
+        print(f"[weights] HumanML3D models already match the archive: {destination}")
     return [
         destination
         / "t2m_nlayer8_nhead6_ld384_ff1024_cdp0.1_rvq6ns/model/latest.tar",

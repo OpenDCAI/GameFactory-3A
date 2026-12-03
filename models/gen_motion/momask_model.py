@@ -318,6 +318,9 @@ def _first(paths: Any) -> Path | None:
 
 def _subprocess_env(python_bin: str) -> dict[str, str]:
     env = os.environ.copy()
+    # The MoMask checkpoints load under PyTorch's default weights-only check.
+    # Do not let an opt-out meant for another model reach this subprocess.
+    env.pop("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", None)
     prefix = Path(python_bin).expanduser().resolve().parent.parent
     env["PATH"] = str(prefix / "bin") + os.pathsep + env.get("PATH", "")
     lib = prefix / "lib"

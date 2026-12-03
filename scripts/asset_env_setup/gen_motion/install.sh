@@ -141,7 +141,7 @@ pip_install "${MOMASK_ENV}" "setuptools==69.5.1" "wheel==0.43.0"
 pip_install "${MOMASK_ENV}" "chumpy==0.70" --no-build-isolation
 pip_install "${MOMASK_ENV}" \
   "numpy==1.23.5" "einops==0.6.1" "ffmpy==0.3.1" "ftfy==6.1.1" \
-  "gdown==4.7.1" "Pillow>=9.2,<11" "PyYAML>=6" scipy scikit-learn \
+  "gdown==6.5.2" "Pillow>=9.2,<11" "PyYAML>=6" scipy scikit-learn \
   scikit-image "matplotlib>=3.6,<3.8" tqdm trimesh \
   "vector-quantize-pytorch==1.6.30" smplx huggingface_hub \
   "requests>=2.32,<3" "urllib3>=2.2,<3" "certifi>=2024"

@@ -312,6 +312,8 @@ class PuppeteerModel:
         env = _subprocess_env(self.python_bin)
         env["CUDA_VISIBLE_DEVICES"] = str(self.gpu)
         env.setdefault("PYTHONHASHSEED", "0")
+        if os.environ.get(TRUST_CHECKPOINTS_ENV) == "1":
+            env["TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"] = "1"
         proc = subprocess.run(
             command,
             cwd=str(cwd),
@@ -337,7 +339,10 @@ class PuppeteerModel:
 #: official Puppeteer, Michelangelo and PartField checkpoints contain pickled
 #: objects (argparse.Namespace, a numpy scalar, yacs CfgNode) that this mode
 #: rejects. Unrestricted loading runs code from the checkpoint file, so the
-#: wrapper never enables it on its own; the user opts in for trusted files.
+#: wrapper never enables it on its own. Setting this variable to ``1`` is the
+#: user's statement that the Puppeteer checkpoints are trusted; it affects the
+#: Puppeteer subprocesses only.
+TRUST_CHECKPOINTS_ENV = "A3GF_PUPPETEER_TRUST_CHECKPOINTS"
 _WEIGHTS_ONLY_MARKER = "Weights only load failed"
 
 
@@ -348,8 +353,8 @@ def _weights_only_hint(stderr: str) -> str:
         "\nHint: PyTorch >= 2.6 refuses the pickled objects stored in the "
         "Puppeteer checkpoints. If the checkpoints come from a source you "
         "trust (compare their SHA-256 with docs/blackwell-port.md), export "
-        "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1 and run again. This lets "
-        "torch.load execute code contained in those files."
+        f"{TRUST_CHECKPOINTS_ENV}=1 and run again. This lets torch.load "
+        "execute code contained in those files."
     )
 
 

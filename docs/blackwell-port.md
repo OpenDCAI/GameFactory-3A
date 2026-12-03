@@ -1,13 +1,15 @@
-# Puppeteer rigging on NVIDIA Blackwell (RTX 50 series, CUDA 12.8)
+# Motion runtimes on NVIDIA Blackwell (RTX 50 series, CUDA 12.8)
 
 `scripts/asset_env_setup/gen_motion/install.sh` pins PyTorch 2.1.1 + CUDA 11.8.
 Those wheels contain no `sm_120` kernels, so they cannot drive Blackwell GPUs
-(RTX 50 series, compute capability 12.0). `install_cu128.sh` builds the same
-Puppeteer rigging runtime on PyTorch 2.11.0 + CUDA 12.8 instead. The cu118
-pins in `install.sh` are unchanged and it remains the reference for older GPUs.
+(RTX 50 series, compute capability 12.0). `install_cu128.sh` builds the two
+PyTorch runtimes (Puppeteer, MoMask) on PyTorch 2.11.0 + CUDA 12.8 instead,
+plus the same Blender retarget runtime. The PyTorch and CUDA pins in
+`install.sh` are unchanged and it remains the reference for older GPUs.
 
-Scope: Puppeteer skeleton + skinning (`--task-type rig`) and the Blender
-retarget runtime. MoMask (`text_to_motion`, `humanoid`) is **not** ported.
+Scope: Puppeteer skeleton + skinning (`--task-type rig`), MoMask
+(`text_to_motion`), the Blender retarget runtime, and the chain of all three
+(`humanoid`).
 
 ## Install
 
@@ -18,28 +20,35 @@ system compiler or CUDA toolkit is needed; both come from conda-forge.
 bash scripts/asset_env_setup/gen_motion/install_cu128.sh
 ```
 
-Options: `--skip-weights`, `--skip-pytorch3d`, `--skip-retarget`. Environment
-variables are listed by `--help`.
+Options: `--skip-weights`, `--skip-pytorch3d`, `--skip-retarget`,
+`--skip-momask`. Environment variables are listed by `--help`.
 
 - `A3GF_CUDA_ARCH_LIST` (default `12.0`) selects the architectures the source
   builds target: a `;`-separated list drawn from `8.0`, `9.0`, `10.0`, `12.0`
   (the set flash-attn 2.8.3 can build), for example `"8.0;12.0"`. Changing it
   rebuilds flash-attn and pytorch3d on the next run.
-- The installer refuses to touch an existing `gamefactory3a-puppeteer`
-  environment that is not Python 3.12 / PyTorch 2.11.0+cu128, such as one built
-  by `install.sh`. Set `A3GF_PUPPETEER_ENV` to keep both side by side.
+- The installer only writes into a `gamefactory3a-puppeteer` or
+  `gamefactory3a-momask` environment that it created itself (it leaves the
+  marker file `.a3gf_install_cu128` in the environment), so an environment
+  built by `install.sh` under the same name is refused. Set
+  `A3GF_PUPPETEER_ENV` / `A3GF_MOMASK_ENV` to keep both side by side.
+  `A3GF_ADOPT_ENVS=1` takes over an unmarked environment that already has the
+  expected Python (3.12 / 3.11) and PyTorch 2.11.0+cu128.
 
-`runtime_env.sh` resolves all three motion environments including MoMask, so
-after this installer export the variables it prints instead of sourcing it:
+`runtime_env.sh` looks up all three default environment names. Source it only
+after a complete install with default names; after `--skip-momask`,
+`--skip-retarget` or with other names, export the variables the installer
+prints instead.
 
 ```bash
-export A3GF_PUPPETEER_MODEL_PATH="$HOME/.local/share/gamefactory3a/sources/Puppeteer"
-export A3GF_PUPPETEER_PYTHON="<conda>/envs/gamefactory3a-puppeteer/bin/python"
-export A3GF_RETARGET_BPY_PYTHON="<conda>/envs/gamefactory3a-retarget-bpy/bin/python"
-export TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1   # see "Checkpoint loading" first
+source scripts/asset_env_setup/gen_motion/runtime_env.sh
+export A3GF_PUPPETEER_TRUST_CHECKPOINTS=1   # see "Checkpoint loading" first
 
 python pipeline/assets_gen/gen_motion/run.py --task-type rig \
   --game <game_id> --task-id <task_id> --target-mesh <mesh.glb>
+python pipeline/assets_gen/gen_motion/run.py --task-type humanoid \
+  --game <game_id> --task-id <task_id> --target-mesh <humanoid.glb> \
+  --prompt "A person walks forward and waves." --motion-length 40 --in-place
 ```
 
 The controller interpreter that runs `run.py` needs `trimesh` to convert the
@@ -48,7 +57,7 @@ input mesh.
 ## Checkpoint loading
 
 Since PyTorch 2.6, `torch.load` defaults to `weights_only=True`, and all four
-official checkpoints contain pickled objects that this mode rejects:
+official Puppeteer checkpoints contain pickled objects that this mode rejects:
 
 | Checkpoint | First rejected object | SHA-256 of the file used for this port |
 |---|---|---|
@@ -57,17 +66,27 @@ official checkpoints contain pickled objects that this mode rejects:
 | `skeleton/third_partys/Michelangelo/checkpoints/aligned_shape_latents/shapevae-256.ckpt` | `numpy.core.multiarray.scalar` | `0391b81c36240e8f766fedf4265df599884193a5ef65354525074b9a00887454` |
 | `skinning/third_partys/PartField/ckpt/model_objaverse.ckpt` | `yacs.config.CfgNode` | `463efc8a3afd3913142aa025e0125c00f16ef452b8de6a132ebe32bbe7877ee4` |
 
-Puppeteer therefore only runs on PyTorch >= 2.6 with
+Puppeteer therefore only runs on PyTorch >= 2.6 with PyTorch's
 `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1`, which lets `torch.load` execute code
-stored in a checkpoint file. The wrapper does not set it: `download_weights.py`
-fetches whatever the Hugging Face repositories currently serve, and
-`--skeleton-ckpt` / `--skinning-ckpt` accept arbitrary files. Compare
-`sha256sum` output with the table, then export the variable yourself. Without
-it, `PuppeteerModel` fails with PyTorch's "Weights only load failed" error and
-a hint naming the variable. PyTorch 2.1 (the cu118 path) loads these files
-without any check, as it always has.
+stored in a checkpoint file. The wrapper does not set it on its own:
+`download_weights.py` fetches whatever the Hugging Face repositories currently
+serve, and `--skeleton-ckpt` / `--skinning-ckpt` accept arbitrary files.
+Compare `sha256sum` output with the table, then export
+`A3GF_PUPPETEER_TRUST_CHECKPOINTS=1`; `PuppeteerModel` then sets the PyTorch
+variable for the Puppeteer subprocesses only. Without it, `PuppeteerModel`
+fails with PyTorch's "Weights only load failed" error and a hint naming the
+variable. PyTorch 2.1 (the cu118 path) loads these files without any check, as
+it always has.
+
+The four MoMask checkpoints load under the default check and need no opt-in;
+`MoMaskModel` removes `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD` from its subprocess
+environment. `download_weights.py` extracts the MoMask archive
+(`momask_humanml3d_models.zip`, 188067025 bytes) only if its SHA-256 is
+`3ed737fe352c4cdc671b0c133d6c0090690468d58832bd883686188d5f333ec7`.
 
 ## Pins
+
+Puppeteer environment:
 
 | Component | cu118 (`install.sh`) | cu128 (`install_cu128.sh`) | How |
 |---|---|---|---|
@@ -82,17 +101,33 @@ without any check, as it always has.
 | xformers | 0.0.23 | not installed | pinned to the PyTorch 2.1 ABI; not imported by rigging |
 | Puppeteer source | `1c0f9fc` | `1c0f9fc` | unchanged |
 
-The Puppeteer environment's pip packages are pinned in
-`scripts/asset_env_setup/gen_motion/constraints_cu128.txt` (a `pip freeze` of
-the verified environment, applied as a pip constraints file). pytorch3d is
+MoMask environment (no compiled add-ons):
+
+| Component | cu118 (`install.sh`) | cu128 (`install_cu128.sh`) | Why |
+|---|---|---|---|
+| Python | 3.10 | 3.11 | numpy 1.23.5 has no Python 3.12 wheel |
+| PyTorch / torchvision / torchaudio | 2.1.1 / 0.16.1 / 2.1.1 | 2.11.0 / 0.26.0 / 2.11.0 (`+cu128`) | `sm_120` |
+| numpy | 1.23.5 | 1.23.5 | MoMask imports `numpy.core.umath_tests`, which numpy >= 1.25 refuses to load |
+| matplotlib | `>=3.6,<3.8` | 3.7.5 | unchanged range |
+| CLIP | `openai/CLIP` HEAD | commit `d05afc4` | pinned |
+| gdown | 6.5.2 (was 4.7.1) | 6.5.2 | 4.7.1 can no longer download the weights archive |
+| chumpy | 0.70 | not installed | no MoMask module imports it |
+| MoMask source | `94a6636` | `94a6636` | unchanged |
+
+The pip packages are pinned in
+`scripts/asset_env_setup/gen_motion/constraints_cu128.txt` (Puppeteer) and
+`constraints_momask_cu128.txt` (MoMask): each a `pip freeze` of the verified
+environment, applied as a pip constraints file. pytorch3d and CLIP are
 pinned by commit and the conda toolchain packages by version in the script.
 The retarget environment keeps the loose pins of `install.sh`
 (`bpy==4.2.0`, `numpy<2`, `trimesh>=4.2`).
 
 ## What had to change, and why
 
-1. **Checkpoint loading (`models/gen_motion/puppeteer_model.py`).** See above.
-   The only code change is the hint appended to the error message.
+1. **Checkpoint loading (`models/gen_motion/puppeteer_model.py`,
+   `momask_model.py`, `download_weights.py`).** See above: an explicit opt-in
+   for Puppeteer with a hint in the error message, no opt-out reaching MoMask,
+   and a digest check on the MoMask archive.
 2. **`TORCH_CUDA_ARCH_LIST`.** The conda-forge `cuda-nvcc` activation script
    exports an architecture list containing `10.1`, which PyTorch 2.11's
    extension builder rejects (`Unknown CUDA arch (10.1) or GPU not supported`).
@@ -102,9 +137,18 @@ The retarget environment keeps the loose pins of `install.sh`
 4. **`libxkbcommon`.** `install.sh` asked conda for `libxkbcommon.so.0`, which
    is a file name, not a package, and the retarget environment could not be
    created (`PackagesNotFoundInChannelsError`, conda 26.9.4). Both installers
-   now request `libxkbcommon`. This is the only change to `install.sh`.
+   now request `libxkbcommon`.
+5. **gdown.** With `gdown==4.7.1`, the MoMask archive download fails at once
+   ("Cannot retrieve the public link of the file"); 6.5.2 downloads it. Both
+   installers now pin 6.5.2. (Checked for `install.sh` only as far as pip
+   resolving 6.5.2 for Python 3.10.) Items 4 and 5 are the only changes to
+   `install.sh`.
+6. **MoMask on Python 3.12.** Not possible without patching MoMask: numpy
+   1.26 fails `import numpy.core.umath_tests` ("cannot load _umath_tests
+   module"). The MoMask environment therefore stays on numpy 1.23.5 and uses
+   Python 3.11.
 
-No Puppeteer source file is patched.
+No Puppeteer or MoMask source file is patched.
 
 ## Measurements
 
@@ -122,12 +166,16 @@ RTX 5080 (16303 MiB, driver 621.47), WSL2 Ubuntu 24.04, 32 threads, 30 GB RAM,
 | pytorch3d 0.7.9 from source | 240 s |
 | Retarget environment (bpy 4.2.0) | 21 s |
 | Weights download (network dependent) | 99 s |
+| MoMask weights archive (188 MB, network dependent) | 5 s |
+| Whole installer, all three environments, download caches warm | 1764 s |
 
 | Disk | Size |
 |---|---|
 | `gamefactory3a-puppeteer` environment | 14 GB |
+| `gamefactory3a-momask` environment | 7.9 GB |
 | `gamefactory3a-retarget-bpy` environment | 1.7 GB |
 | Puppeteer weights (5 files) | 10.5 GiB |
+| MoMask checkpoints / CLIP ViT-B/32 (`~/.cache/clip`, fetched on first run) | 194 MB / 338 MB |
 | Puppeteer sources incl. submodules | 0.3 GB |
 | pip + conda download caches | 4.0 GB |
 
@@ -137,6 +185,11 @@ RTX 5080 (16303 MiB, driver 621.47), WSL2 Ubuntu 24.04, 32 threads, 30 GB RAM,
 | Humanoid fixture rotated upright | 13.7k verts | 22 | 55 s | 8110 MiB |
 | Horse, 49k triangles | 36.8k verts | 42 | 77 s | 8312 MiB |
 | Horse, repeated | 36.8k verts | 42 | 62 s | 4971 MiB |
+
+| MoMask run (seed 42, prompt "A person walks forward and waves.", 40 frames) | Wall time | Peak GPU memory above baseline |
+|---|---|---|
+| `--task-type text_to_motion` | 19 s | 1491 MiB |
+| `--task-type humanoid` (rig + motion + retarget, upright humanoid fixture) | 91 s | 7333 MiB |
 
 GPU memory was sampled with `nvidia-smi` every 0.5 s and includes whatever the
 other applications on the GPU did in that window, so read the peak as a range
@@ -156,13 +209,17 @@ differ by at most 1e-4.
   rendered (skeleton overlay, dominant-weight colours, posed deformation).
 - `test.test_gen_motion.TestGenMotionRealIntegration` passed with the
   Puppeteer-rigged humanoid as target (synthetic Mixamo walk, 13 mapped bones).
+- `test.test_gen_motion.TestGenMotionRealHumanoidIntegration` (rig, MoMask
+  motion, retarget, FBX re-import) passed with environments built by a fresh
+  run of the installer. The MoMask preview and the retargeted FBX were
+  rendered and looked at: the figure walks and raises an arm.
 - CPU suites unchanged: `test.test_vibe_rigging test.test_vibe_motion` 75/75
   with scipy 1.15.3 and 1.16.3 (scipy 1.17.1 fails 19 of them, as before the
-  port); `test.test_gen_motion` 41 run, 2 skipped; `test/harness/smoke.py` 6
-  kinds.
+  port); `test.test_gen_motion` 43 run, 2 skipped without the real-chain
+  variables; `test/harness/smoke.py` 6 kinds.
 
-Not verified: `TestGenMotionRealHumanoidIntegration` (needs MoMask), the cu118
-path on an older GPU, architecture lists other than `12.0`, and Puppeteer's
+Not verified: the cu118 path on an older GPU (including `install.sh` with
+gdown 6.5.2), architecture lists other than `12.0`, and Puppeteer's
 video-guided animation stage.
 
 ## Licences of the downloaded weights
@@ -176,6 +233,8 @@ Check each before using output outside research:
 | `Maikou/Michelangelo` ShapeVAE | LGPL-3.0 |
 | `mikaelaangel/partfield-ckpt` (PartField, used by the skinning network) | NVIDIA License: non-commercial research and educational use only (section 3.3) |
 | `facebook/opt-350m` (`config.json` only) | model card: `license: other`, `commercial: false` |
+| MoMask HumanML3D checkpoints (Google Drive archive) | code MIT; no licence file in the archive. Trained on HumanML3D, which is built from AMASS (licence: non-commercial scientific research, education or artistic projects only). MoMask's README: SMPL, SMPL-X and the datasets "each have their own respective licenses that must also be followed" |
+| CLIP ViT-B/32 (downloaded by MoMask on first run to `~/.cache/clip`) | MIT (`openai/CLIP`) |
 
 ## Notes
 

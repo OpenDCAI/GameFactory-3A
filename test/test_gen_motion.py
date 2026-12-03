@@ -469,17 +469,17 @@ class TestMotionModelContracts(unittest.TestCase):
         from models.gen_motion import PuppeteerModel
 
         model = PuppeteerModel("unused", python_bin=sys.executable)
+        failure = "_pickle.UnpicklingError: Weights only load failed. ..."
         cases = (
-            # (child stderr, caller environment, hint expected)
-            ("_pickle.UnpicklingError: Weights only load failed. ...", {}, True),
-            ("RuntimeError: CUDA out of memory", {}, False),
-            (
-                "ok",
-                {"TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD": "1"},
-                False,
-            ),
+            # (child stderr, caller environment, torch variable in the child,
+            #  hint expected)
+            (failure, {}, None, True),
+            ("RuntimeError: CUDA out of memory", {}, None, False),
+            ("ok", {"A3GF_PUPPETEER_TRUST_CHECKPOINTS": "1"}, "1", False),
+            (failure, {"A3GF_PUPPETEER_TRUST_CHECKPOINTS": "0"}, None, True),
+            ("ok", {"TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD": "1"}, "1", False),
         )
-        for stderr, caller_env, hint_expected in cases:
+        for stderr, caller_env, child_value, hint_expected in cases:
             with self.subTest(stderr=stderr, caller_env=caller_env):
                 captured = {}
 
@@ -490,7 +490,7 @@ class TestMotionModelContracts(unittest.TestCase):
                 clean = {
                     key: value
                     for key, value in os.environ.items()
-                    if not key.startswith("TORCH_FORCE_")
+                    if not key.startswith(("TORCH_FORCE_", "A3GF_PUPPETEER_TRUST"))
                 }
                 with mock.patch.dict(
                     os.environ, {**clean, **caller_env}, clear=True
@@ -502,16 +502,59 @@ class TestMotionModelContracts(unittest.TestCase):
                         model._run(
                             ["python"], cwd=_REPO_ROOT, stage="skeleton"
                         )
-                # The wrapper never opts in by itself; it only passes on what
-                # the caller exported.
+                # The wrapper never opts in by itself.
                 self.assertEqual(
                     captured.get("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"),
-                    caller_env.get("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"),
+                    child_value,
                 )
                 self.assertEqual(
-                    "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1" in str(raised.exception),
+                    "A3GF_PUPPETEER_TRUST_CHECKPOINTS=1" in str(raised.exception),
                     hint_expected,
                 )
+
+    def test_momask_subprocess_keeps_the_weights_only_check(self):
+        from models.gen_motion.momask_model import _subprocess_env
+
+        with mock.patch.dict(
+            os.environ,
+            {
+                "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD": "1",
+                "A3GF_PUPPETEER_TRUST_CHECKPOINTS": "1",
+            },
+        ):
+            env = _subprocess_env(sys.executable)
+        self.assertNotIn("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", env)
+
+    def test_momask_archive_is_verified_before_extraction(self):
+        import hashlib
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "aaagf_download_weights",
+            _REPO_ROOT / "scripts/asset_env_setup/gen_motion/download_weights.py",
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        with tempfile.TemporaryDirectory(prefix="aaagf_momask_zip_") as tmp:
+            archive = Path(tmp) / "models.zip"
+            destination = Path(tmp) / "t2m"
+            with zipfile.ZipFile(archive, "w") as bundle:
+                bundle.writestr("length_estimator/model/finest.tar", b"weights")
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+
+            with self.assertRaisesRegex(RuntimeError, "SHA-256"):
+                module._verified_extract(archive, destination, "0" * 64)
+            self.assertFalse(destination.exists())
+
+            self.assertTrue(module._verified_extract(archive, destination, digest))
+            target = destination / "length_estimator/model/finest.tar"
+            self.assertEqual(target.read_bytes(), b"weights")
+            # Files that already match the verified archive are left alone.
+            self.assertFalse(module._verified_extract(archive, destination, digest))
+            target.write_bytes(b"changed")
+            self.assertTrue(module._verified_extract(archive, destination, digest))
+            self.assertEqual(target.read_bytes(), b"weights")
 
     def test_momask_forwards_generation_parameters_and_cleans_output(self):
         import numpy as np
