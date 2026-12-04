@@ -218,7 +218,7 @@ GameFactory-3A/
 │   ├── code_gen/               # Gameplay (gen_mechanic) and UI (gen_ui) code generation
 │   └── common/                 # Shared helpers; paths.py is the single source of truth for I/O paths
 ├── scripts/                    # Environment setup, engine launchers, and import helpers
-│   ├── asset_env_setup/        # Per-asset environment setup, including gen_motion runtime and weights
+│   ├── asset_env_setup/        # Per-asset environment setup, including the Blender motion retargeting runtime
 │   └── engine_install/         # UE5, Blender, Unity, Godot, and three.js launch/setup scripts
 ├── test/                       # Runnable current-use scripts for contract, integration, and smoke checks
 ├── test_data/                  # Sample requirements; generated game results live in outputs/

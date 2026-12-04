@@ -12,14 +12,20 @@ Five steps. If the result is not right, edit the `config` and run again; do not 
    - `style`: `turn_degrees`, `travel_ratio`, `jump_ratio`, `crouch_ratio`, `arm_reach`, `arm_clearance`. Curves can refer to them as `"$turn_degrees"`.
    - `program`: `action`, `forward`, `root`, `parts`, `refine`. `root` is `curves` (x / y / z / yaw, optionally pitch / roll / forward_speed; lengths are in mean leg lengths) or `ballistic`. Each entry in `parts` picks one operator (see Operators). `refine` requires `iterations`, `foot_margin_ratio`, `residual_weight`, `ground_weight`, and optionally `body_ground`, `collision`, `smooth`.
 3. **Run.** `GenMotionOperator(output_dir=...).run({"task_type": "vibe", "task_id": ..., "config": ...})`. Also pass `target_mesh_path` to get skinning and the GLB.
-4. **Check the report.** Open `vibe_report.json`: `metrics.failures` must be empty. `ik_residual` there means some part could not follow its target (`metrics.ik_unreachable_parts` gives the residual as a fraction of the chain length). Then read `warnings`, and with a mesh also `skin_report.json`.
-5. **Preview.** Render the video and look at it, especially at the fastest frames and at the skinning around the armpits and hips; go back to step 2 if it looks wrong.
+4. **Check the reports.** Read `warnings` in `vibe_report.json` and resolve `metrics.failures`. For `ik_residual`, `metrics.ik_unreachable_parts` gives each error as a fraction of chain length. With a mesh, check `rig_report.json` (`ok`, `outside_joints`) and, for skinning, `skin_report.json` (`passed`).
+5. **Preview.** Replay the exported clip at full speed and pause at the widest pose. On a skinned GLB, watch whether a moving limb pulls skin from a resting body part. Compare `metrics.edge_stretch_p99` and `metrics.edge_stretch_max` before and after changing the binding, using the same motion.
 
 Missing required parameters and unknown fields raise an error; optional parameters fall back to defaults. Example configs are in `<repo_path>/test/vibe_motion_examples/*.json` (`male02_landing.json` is a complete humanoid).
 
+## Reuse an existing motion clip
+
+For an existing BVH or FBX clip, run `GenMotionOperator` with a Blender `bpy` Python runtime and `task_type="retarget"`. Pass `source_motion_path`, `target_mesh_path`, and the matching `target_rig_path` (`rig.txt` with skin weights).
+
+The operator derives the bone mapping by default. Replay the exported FBX on the target character and check limb motion, left/right correspondence, and foot contact.
+
 ## Operators
 
-Pick one operator per part. `category` is one of `head`, `trunk`, `upper_limb`, `lower_limb`, `tail`. A time can be a number (a fraction of the duration by default), an event name, `phase.start` / `phase.end`, or `"1.25s"`, optionally with an offset such as `"jump.end-0.1s"`.
+Bind the root joint to a `trunk` part (use `rest` for a passive trunk). Pick one operator per part. `category` is one of `head`, `trunk`, `upper_limb`, `lower_limb`, `tail`. A time can be a number (a fraction of the duration by default), an event name, `phase.start` / `phase.end`, or `"1.25s"`, optionally with an offset such as `"jump.end-0.1s"`.
 
 | Goal | Operator |
 |---|---|
@@ -43,13 +49,13 @@ Look at the report first, then change the config accordingly.
 |---|---|
 | `failures` contains `non_finite_motion` or `bone_length` | The `config` is wrong; check `skeleton` and the curve values. |
 | Large `ik_max_residual` / `failures` has `ik_residual` | The target is out of reach: add airborne `keys` (see Operators), reduce the amplitude, widen `flexion` / `limits`, or check that `plants` do not conflict with the root motion. |
-| Large `contact_foot_max_speed` | The foot slides while planted; check the `plants` / `gait` time windows. |
+| Large `contact_foot_max_speed` | Check the stance windows. To keep walking speed, try `gait.anchor="mid"`, shorten the gait period, and lower `root.y` just enough to keep planted toes within reach. Replay the knees and feet. |
 | Penetrates the ground | Raise `root.y`, or add `body_ground` to `refine` (needs a mesh). |
 | A limb passes through the body | Add `collision` to `refine` (needs a mesh) and raise `iterations`. |
 | Joint angles jump | Add `despike_degrees` / `sigma_frames` under `refine.smooth`. |
 | A joint bends the wrong way | Point `pole` to the side the joint should bend toward (`"rest"` takes the bend of the bind pose) and keep `flexion` positive. If it only happens while the body is turned over, set `"pole_frame": "body"`. |
-| A part follows the wrong bone | Bind it with `skinning.part_bones` (scene node ids to allowed bones), or mark it with `regions`. |
-| Skin tears where body parts touch | Pin the torn area to the part it belongs to: add `skinning.regions` over it with only that part's bones; set "component_rigid": true` with `"component_max_fraction": 0.1` so loose pieces move as a whole. |
+| Nearby body parts share weights | Try `skinning.gate` to limit influences by distance along the mesh surface (see `test_geodesic_gate_blocks_influence_across_air` in `test/test_vibe_rigging.py`). Use `skinning.part_bones` or `skinning.regions` for explicit bone assignments. |
+| Skin still stretches near a joint | Pin vertices with known bone influences using `skin_constraints.anchors` and replay the same pose. For a detached piece that should move rigidly, use `skinning.component_rigid` with `component_max_fraction` sized to that piece. |
 
 ## Physical Plausibility
 
@@ -61,4 +67,14 @@ Notes on making the motion look physically right.
 4. For actions with recoil, such as firing, add the recoil shake.
 5. For long limbs that spiral upward, design the motion path first so the flow line is smooth.
 
-If the result is unsatisfactory, the old skill is still available at `<repo_path>/agent_skills/asset_qa/motion/SKILL_old.md`.
+## External dependencies
+
+When a task needs an external model, clone its repository from `operators/gen_motion/repo_links.txt` into the Git-ignored `third_party/` directory and write the adapter needed for that task.
+
+- **Puppeteer** — Automatic rigging from a character mesh.
+  1. Convert the mesh to `mesh.obj`. Run Puppeteer's `skeleton/demo.py` on that OBJ and save the predicted joint positions and hierarchy as `skeleton.txt`.
+  2. Pass the skeleton and the same OBJ to `skinning/main.py`. Save its skeleton and per-vertex skin weights as `rig.txt`. Keep `mesh.obj` with it because the weights refer to that OBJ's vertex indices.
+- **MoMask** — Human motion generation from a text prompt.
+  1. Run MoMask's `gen_t2m.py` with `--text_prompt` and an optional `--motion_length` in frames (20 fps, `0` lets MoMask estimate the length).
+  2. Save the foot-IK BVH as `motion.bvh` when available, otherwise use the raw BVH. For in-place motion, remove horizontal root translation. Keep the joint positions (`joints.npy`) or preview (`preview.mp4`) if needed and available.
+- **CLIP** — MoMask uses CLIP when it needs to encode a text prompt.

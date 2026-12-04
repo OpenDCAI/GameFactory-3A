@@ -1,4 +1,4 @@
-"""Run unified rigging, text-to-motion and retarget tasks."""
+"""Generate Vibe motion or retarget an existing clip."""
 from __future__ import annotations
 
 import argparse
@@ -12,6 +12,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from operators.gen_motion.operator import SUPPORTED_TASK_TYPES  # noqa: E402
 from pipeline.common import paths  # noqa: E402
 
 
@@ -32,123 +33,12 @@ def load_retarget_runtime(
     return ensure_retarget_runtime(bpy_python, device=device)
 
 
-def load_puppeteer_model(
-    model_path: str,
-    *,
-    python_bin: str | None = None,
-    device: str = "cuda",
-    gpu: int = 0,
-    skeleton_ckpt: str | None = None,
-    skinning_ckpt: str | None = None,
-    verbose: bool = False,
-):
-    """Construct and validate the Puppeteer wrapper lazily."""
-    from models.gen_motion.puppeteer_model import (
-        DEFAULT_SKELETON_CKPT,
-        DEFAULT_SKINNING_CKPT,
-        PuppeteerModel,
-    )
-
-    print(f"[run] Loading Puppeteer runtime from: {model_path}")
-    model = PuppeteerModel(
-        model_path,
-        device=device,
-        python_bin=python_bin,
-        skeleton_ckpt=skeleton_ckpt or DEFAULT_SKELETON_CKPT,
-        skinning_ckpt=skinning_ckpt or DEFAULT_SKINNING_CKPT,
-        gpu=gpu,
-        verbose=verbose,
-    )
-    model.load()
-    return model
-
-
-def load_momask_model(
-    model_path: str,
-    *,
-    python_bin: str | None = None,
-    device: str = "cuda",
-    gpu: int = 0,
-    name: str | None = None,
-    res_name: str | None = None,
-    vq_name: str | None = None,
-    verbose: bool = False,
-):
-    """Construct and validate the MoMask wrapper lazily."""
-    from models.gen_motion.momask_model import (
-        DEFAULT_RES_NAME,
-        DEFAULT_T2M_NAME,
-        DEFAULT_VQ_NAME,
-        MoMaskModel,
-    )
-
-    print(f"[run] Loading MoMask runtime from: {model_path}")
-    model = MoMaskModel(
-        model_path,
-        device=device,
-        python_bin=python_bin,
-        gpu=gpu,
-        name=name or DEFAULT_T2M_NAME,
-        res_name=res_name or DEFAULT_RES_NAME,
-        vq_name=vq_name or DEFAULT_VQ_NAME,
-        verbose=verbose,
-    )
-    model.load()
-    return model
-
-
-def load_cloud_rig_models(
-    *,
-    api_key: str | None = None,
-    cache_dir: str | None = None,
-    timeout: int = 1800,
-    verbose: bool = False,
-) -> tuple[Any, Any, Any, Any]:
-    """Load all four Tripo/TokenHub cloud models as a group.
-
-    Returns ``(rig_check_model, cloud_rig_model, cloud_animation_model,
-    cloud_format_model)``. Constructing them is free — no key, no socket.
-    Inference is where the billing begins.
-
-    The key is read from ``TOKENHUB_API_KEY`` at first infer() call (R9.7).
-    Post-pay billing must be enabled at
-    https://console.cloud.tencent.com/tokenhub/inference for the tripo-3d-*
-    model family.
-    """
-    from models.gen_motion.tripo_rigging_model import (
-        TripoAnimationModel,
-        TripoFormatModel,
-        TripoRigCheckModel,
-        TripoRiggingModel,
-    )
-    kwargs: dict[str, Any] = {
-        "cache_dir": cache_dir,
-        "timeout": timeout,
-        "verbose": verbose,
-    }
-    if api_key:
-        kwargs["api_key"] = api_key
-
-    return (
-        TripoRigCheckModel(**kwargs),
-        TripoRiggingModel(**kwargs),
-        TripoAnimationModel(**kwargs),
-        TripoFormatModel(**kwargs),
-    )
-
-
 def make_operator(
     bpy_python: str | None = None,
     output_dir: str | None = None,
     run_id: str = paths.DEFAULT_RUN_ID,
     default_game_id: str | None = None,
     *,
-    puppeteer_model: Any | None = None,
-    momask_model: Any | None = None,
-    rig_check_model: Any | None = None,
-    cloud_rig_model: Any | None = None,
-    cloud_animation_model: Any | None = None,
-    cloud_format_model: Any | None = None,
     device: str = "cpu",
     verbose: bool = False,
 ) -> Any:
@@ -157,12 +47,6 @@ def make_operator(
 
     return GenMotionOperator(
         bpy_python=bpy_python,
-        puppeteer_model=puppeteer_model,
-        momask_model=momask_model,
-        rig_check_model=rig_check_model,
-        cloud_rig_model=cloud_rig_model,
-        cloud_animation_model=cloud_animation_model,
-        cloud_format_model=cloud_format_model,
         output_dir=output_dir,
         run_id=run_id,
         default_game_id=default_game_id,
@@ -181,12 +65,13 @@ def run_from_jsonl(
     operator,
     game_filter: str | None = None,
 ) -> list[dict]:
-    """Run tasks from the standard 3AGameFactory JSONL iterator."""
+    """Run every task from an explicitly supplied list."""
+    return _run_tasks(paths.iter_tasks(tasks_path, game_filter=game_filter), operator)
+
+
+def _run_tasks(tasks, operator):
     results = []
-    for task, game_id in paths.iter_tasks(
-        tasks_path,
-        game_filter=game_filter,
-    ):
+    for task, game_id in tasks:
         task_type = task.get("task_type", "retarget")
         print(
             f"[run] game={game_id}  task_id={task.get('task_id', '?')}  "
@@ -203,62 +88,13 @@ def run_from_jsonl(
     return results
 
 
-def _required_task_types(
-    tasks_path: str,
-    game_filter: str | None,
-) -> set[str]:
-    return {
-        str(task.get("task_type", "retarget")).lower()
-        for task, _ in paths.iter_tasks(tasks_path, game_filter=game_filter)
-    }
-
-
 def _build_operator_for_types(
     args: argparse.Namespace,
     task_types: set[str],
     run_id: str,
 ):
-    needs_rig = bool(task_types & {"rig", "humanoid"})
-    needs_motion = bool(task_types & {"text_to_motion", "humanoid"})
-    needs_retarget = bool(task_types & {"retarget", "humanoid", "vibe_retarget"})
-
-    puppeteer = None
-    if needs_rig:
-        if not args.puppeteer_model_path:
-            raise RuntimeError(
-                "This task needs Puppeteer. Pass --puppeteer-model-path or "
-                "set A3GF_PUPPETEER_MODEL_PATH."
-            )
-        puppeteer = load_puppeteer_model(
-            args.puppeteer_model_path,
-            python_bin=args.puppeteer_python,
-            device=args.model_device,
-            gpu=args.gpu,
-            skeleton_ckpt=args.skeleton_ckpt,
-            skinning_ckpt=args.skinning_ckpt,
-            verbose=args.verbose,
-        )
-
-    momask = None
-    if needs_motion:
-        if not args.momask_model_path:
-            raise RuntimeError(
-                "This task needs MoMask. Pass --momask-model-path or set "
-                "A3GF_MOMASK_MODEL_PATH."
-            )
-        momask = load_momask_model(
-            args.momask_model_path,
-            python_bin=args.momask_python,
-            device=args.model_device,
-            gpu=args.gpu,
-            name=args.momask_name,
-            res_name=args.momask_res_name,
-            vq_name=args.momask_vq_name,
-            verbose=args.verbose,
-        )
-
     bpy_python = None
-    if needs_retarget:
+    if "retarget" in task_types:
         if not args.bpy_python:
             raise RuntimeError(
                 "This task needs bpy. Pass --bpy-python or set "
@@ -271,8 +107,6 @@ def _build_operator_for_types(
 
     return make_operator(
         bpy_python,
-        puppeteer_model=puppeteer,
-        momask_model=momask,
         output_dir=args.out_dir,
         run_id=run_id,
         default_game_id=args.game,
@@ -299,26 +133,19 @@ def _print_registries(*, mappings: bool, motion_sources: bool) -> None:
 def _demo_task(args: argparse.Namespace, parser: argparse.ArgumentParser) -> dict:
     task_type = args.task_type
     clip = args.source_motion or args.motion_url
-    required: list[tuple[str, Any]] = []
-    if task_type == "retarget":
-        required.extend(
-            [
-                ("--source-motion or --motion-url", clip),
-                ("--target-mesh", args.target_mesh),
-                ("--target-rig", args.target_rig),
-            ]
-        )
-    elif task_type == "rig":
-        required.append(("--target-mesh", args.target_mesh))
-    elif task_type == "text_to_motion":
-        required.append(("--prompt", args.prompt))
-    elif task_type == "humanoid":
-        required.extend(
-            [
-                ("--target-mesh", args.target_mesh),
-                ("--prompt", args.prompt),
-            ]
-        )
+    if task_type == "vibe":
+        if args.config is None:
+            parser.error("--task-type vibe requires --config")
+        return {
+            "game_id": args.game, "task_id": args.task_id, "task_type": "vibe",
+            "config": json.loads(args.config.read_text(encoding="utf-8")),
+            "target_mesh_path": args.target_mesh,
+        }
+    required = [
+        ("--source-motion or --motion-url", clip),
+        ("--target-mesh", args.target_mesh),
+        ("--target-rig", args.target_rig),
+    ]
     missing = [flag for flag, value in required if not value]
     if missing:
         parser.error(
@@ -337,12 +164,8 @@ def _demo_task(args: argparse.Namespace, parser: argparse.ArgumentParser) -> dic
         "target_mesh_path": args.target_mesh,
         "target_rig_path": args.target_rig,
         "mapping_path": args.mapping,
-        "prompt": args.prompt,
         "seed": args.seed,
         "fps": args.fps,
-        "motion_length": args.motion_length,
-        "use_ik": not args.no_ik,
-        "in_place": args.in_place,
         "global_scale": args.global_scale,
         "root_scale": args.root_scale,
         "max_delta_deg": args.max_delta_deg,
@@ -352,48 +175,16 @@ def _demo_task(args: argparse.Namespace, parser: argparse.ArgumentParser) -> dic
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description=(
-            "Run gen_motion tasks: Puppeteer rigging, MoMask text-to-motion, "
-            "world-delta retargeting, or the complete humanoid chain."
-        )
-    )
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--task-type",
         default="retarget",
-        choices=["retarget", "rig", "text_to_motion", "humanoid"],
+        choices=sorted(SUPPORTED_TASK_TYPES),
     )
     parser.add_argument(
         "--bpy-python",
         default=os.environ.get("A3GF_RETARGET_BPY_PYTHON"),
         help="Python 3.11 executable that can import bpy, numpy and trimesh.",
-    )
-    parser.add_argument(
-        "--puppeteer-model-path",
-        default=os.environ.get("A3GF_PUPPETEER_MODEL_PATH"),
-    )
-    parser.add_argument(
-        "--puppeteer-python",
-        default=os.environ.get("A3GF_PUPPETEER_PYTHON"),
-    )
-    parser.add_argument("--skeleton-ckpt", default=None)
-    parser.add_argument("--skinning-ckpt", default=None)
-    parser.add_argument(
-        "--momask-model-path",
-        default=os.environ.get("A3GF_MOMASK_MODEL_PATH"),
-    )
-    parser.add_argument(
-        "--momask-python",
-        default=os.environ.get("A3GF_MOMASK_PYTHON"),
-    )
-    parser.add_argument("--momask-name", default=None)
-    parser.add_argument("--momask-res-name", default=None)
-    parser.add_argument("--momask-vq-name", default=None)
-    parser.add_argument("--gpu", type=int, default=0)
-    parser.add_argument(
-        "--model-device",
-        default="cuda",
-        choices=["cpu", "cuda"],
     )
     parser.add_argument(
         "--retarget-device",
@@ -466,13 +257,10 @@ def main() -> None:
         default=None,
         help="Bone-map JSON to use verbatim. Omit to derive one.",
     )
-    parser.add_argument("--prompt", default=None)
+    parser.add_argument("--config", type=Path, help="Motion config JSON for a single vibe task.")
     parser.add_argument("--task-id", default="demo")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--fps", type=int, default=30)
-    parser.add_argument("--motion-length", type=int, default=0)
-    parser.add_argument("--no-ik", action="store_true")
-    parser.add_argument("--in-place", action="store_true")
     parser.add_argument("--global-scale", type=float, default=1.0)
     parser.add_argument("--root-scale", type=float, default=None)
     parser.add_argument("--max-delta-deg", type=float, default=0.0)
@@ -498,10 +286,12 @@ def main() -> None:
             args.motion_url,
             args.target_mesh,
             args.target_rig,
-            args.prompt,
+            args.config,
         )
     )
-    if demo_requested:
+    if args.config and args.task_type != "vibe":
+        parser.error("--config requires --task-type vibe")
+    if demo_requested or (args.task_type == "vibe" and not args.tasks and not args.game):
         task = _demo_task(args, parser)
         operator = _build_operator_for_types(
             args,
@@ -512,17 +302,27 @@ def main() -> None:
         return
 
     tasks_path = paths.resolve_tasks_path(TASK_KIND, args.tasks, args.game)
-    task_types = _required_task_types(str(tasks_path), args.game)
+    tasks = []
+    external_count = 0
+    for task, game_id in paths.iter_tasks(tasks_path, game_filter=args.game):
+        kind = str(task.get("task_type", "retarget")).lower()
+        if not args.tasks and kind in {"rig", "text_to_motion", "humanoid"}:
+            external_count += 1
+            continue
+        if kind not in SUPPORTED_TASK_TYPES:
+            parser.error(f"Task {task.get('task_id')!r} uses unsupported task_type={kind!r}. "
+                         "Provide a vibe config or retarget an externally generated clip.")
+        tasks.append((task, game_id))
+    if external_count:
+        print(f"[run] Skipped {external_count} historical sample tasks requiring external models. "
+              "See operators/gen_motion/repo_links.txt.")
+    task_types = {str(task.get("task_type", "retarget")).lower() for task, _ in tasks}
     if not task_types:
         print("[run] No matching tasks - nothing to do.")
         return
     operator = _build_operator_for_types(args, task_types, run_id)
     print(f"[run] run_id={run_id}  tasks={paths.rel_to_repo(tasks_path)}")
-    results = run_from_jsonl(
-        str(tasks_path),
-        operator,
-        game_filter=args.game,
-    )
+    results = _run_tasks(tasks, operator)
 
     if args.out_dir:
         summary_path = Path(args.out_dir) / "results_summary.json"

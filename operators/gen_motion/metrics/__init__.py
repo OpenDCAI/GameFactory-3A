@@ -155,6 +155,7 @@ def evaluate(result: dict, task: dict) -> dict[str, Any]:
     }
     validations: list[bool] = []
 
+    # Historical sample outputs can still be scored after their generators are retired.
     if task_type in {"rig", "humanoid"}:
         rig = _rig_metrics(result)
         score.update(rig)
@@ -163,7 +164,7 @@ def evaluate(result: dict, task: dict) -> dict[str, Any]:
         motion = _bvh_metrics(result)
         score.update(motion)
         validations.append(bool(motion["motion_valid"]))
-    if task_type in {"vibe", "vibe_retarget"}:
+    if task_type == "vibe":
         import math
 
         report = _read_json(result.get("vibe_report_path")) or {}
@@ -181,7 +182,7 @@ def evaluate(result: dict, task: dict) -> dict[str, Any]:
         validations.append(bool(valid))
         if task.get("creature") is not None or task.get("target_mesh_path") or task.get("target_glb_path") or result.get("rig_path"):
             rig = _rig_metrics(result)
-            skin_required = task.get("skin", True) or task_type == "vibe_retarget"
+            skin_required = task.get("skin", True)
             rig_valid = rig["rig_valid"] if skin_required else (
                 all(rig["rig_artifacts"].values()) and rig["joint_count"] > 0 and rig["rig_has_root"])
             score.update(rig, rig_valid=bool(rig_valid))
@@ -189,7 +190,7 @@ def evaluate(result: dict, task: dict) -> dict[str, Any]:
             if skin_required:
                 skin = _read_json(result.get("skin_report_path")) or {}
                 validations.append(skin.get("passed") is True)
-    if task_type in {"retarget", "humanoid", "vibe_retarget"}:
+    if task_type in {"retarget", "humanoid"}:
         retarget = _retarget_metrics(result, task)
         score.update(retarget)
         validations.append(bool(retarget["retarget_valid"]))

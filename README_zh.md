@@ -223,7 +223,7 @@ GameFactory-3A/
 │   ├── code_gen/               # 玩法（gen_mechanic）与 UI（gen_ui）代码生成
 │   └── common/                 # 共享辅助模块；paths.py 是所有输入输出路径的唯一来源
 ├── scripts/                    # 环境配置、引擎启动器与导入工具
-│   ├── asset_env_setup/        # 按资产任务组织的环境配置，含 gen_motion 运行时与权重安装
+│   ├── asset_env_setup/        # 按资产任务组织的环境配置，含 Blender 动作重定向运行时
 │   └── engine_install/         # UE5、Blender、Unity、Godot、three.js 的安装与启动脚本
 ├── test/                       # 用于验证流程实际可运行的契约、集成与 smoke 脚本
 ├── test_data/                  # 示例需求；生成的游戏结果位于 outputs/

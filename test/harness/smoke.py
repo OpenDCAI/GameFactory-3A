@@ -114,18 +114,8 @@ def _make_task(kind: str, task_id: str, game_id: str | None = None) -> dict:
     if game_id is not None:
         task["game_id"] = game_id
     if kind == "motion":
-        fixture_dir = paths.OUTPUT_ROOT / "_smoke_motion_inputs"
-        fixture_dir.mkdir(parents=True, exist_ok=True)
-        target = fixture_dir / "target.glb"
-        target.write_bytes(stubs.make_minimal_glb())
-        task.update(
-            {
-                "task_type": "humanoid",
-                "target_glb_path": str(target),
-                "prompt": "A person walks forward and waves.",
-                "in_place": True,
-            }
-        )
+        config = _REPO_ROOT / "test/vibe_motion_examples/synthetic_chain.json"
+        task.update(task_type="vibe", config=json.loads(config.read_text(encoding="utf-8")))
     return task
 
 
@@ -269,10 +259,6 @@ def smoke_kind(kind: str, keep: bool, backend: str | None = None) -> None:
     finally:
         if not keep:
             shutil.rmtree(tmp_flat, ignore_errors=True)
-            shutil.rmtree(
-                paths.OUTPUT_ROOT / "_smoke_motion_inputs",
-                ignore_errors=True,
-            )
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────

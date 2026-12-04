@@ -1,0 +1,3 @@
+https://github.com/Seed3D/Puppeteer  Skeleton and skin weights
+https://github.com/EricGuo5513/momask-codes  Text to human motion
+https://github.com/openai/CLIP  MoMask text encoder
