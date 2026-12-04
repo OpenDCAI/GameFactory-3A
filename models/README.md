@@ -28,16 +28,10 @@ classification, response cache, submit → poll → download) lives in
 | `gen_audio` | `SeedAudioModel` | `gen_audio/seed_audio_model.py` | cloud API | `$SEED_AUDIO_API_KEY` + `scripts/asset_env_setup/audio/cloud_api_install.sh`; one class serves both dialogue and SFX slots |
 | `gen_audio` | `Qwen3TTSModel` | `gen_audio/qwen3_tts_model.py` | local weights | `pip install -U qwen-tts`; CustomVoice / VoiceDesign / voice clone |
 | `gen_audio` | `WooshDFlowModel` | `gen_audio/woosh_model.py` | local weights | Woosh-DFlow, Woosh-AE, TextConditionerA checkpoints; weights are CC-BY-NC |
-| `gen_motion` | `PuppeteerModel` | `gen_motion/puppeteer_model.py` | external source + local weights | CUDA rigging runtime |
-| `gen_motion` | `MoMaskModel` | `gen_motion/momask_model.py` | external source + local weights | CPU or CUDA generation runtime |
 | `tools/image_matting` | `RMBGModel`, `DepthAnythingModel` | `tools/image_matting/{rmbg_model.py,depth_anything_model.py}` | local weights | — |
 | `tools/segmentation` | `SkySegmentationModel` | `tools/segmentation/sky.py` | local weights | `onnxruntime` (CPU is fine) |
 
-`PuppeteerModel` and `MoMaskModel` run their fixed upstream repositories in
-isolated subprocesses. This avoids namespace collisions and releases GPU memory
-between the rigging and motion-generation stages. Their repositories, weights,
-caches and test assets are external runtime data; only these wrappers and the
-reproducible setup scripts belong in Git.
+External motion models are listed in [the motion repository list](../operators/gen_motion/repo_links.txt).
 
 All three `gen_3d_object` backends expose the same
 `infer_and_save(image, output_path, seed, decimation_target, texture_size)`, so
@@ -71,7 +65,6 @@ the scene. Only segmentation finds it.
 |------------------|--------------------------------------|------------------|
 | `gen_3d_object/` | Single 3D asset generation           | TRELLIS.2, Hunyuan3D-2.1, TripoSG, Step1X-3D, Direct3D-S2, Craftsman3D, Michelangelo, Meshy, Tripo, Rodin, CSM, Luma Genie |
 | `gen_3d_scene/`  | Whole-scene / world generation       | Hunyuan-WorldPlay2, FlashWorld, FantasyWorld |
-| `gen_motion/`    | Motion generation and rigging models | Puppeteer and MoMask implemented; MDM, MLD, T2M-GPT, MotionGPT are candidates |
 | `gen_cg_video/`  | Cinematic / CG video generation      | LTX-2.3, HunyuanVideo, Wan, Mochi, CogVideoX, Open-Sora, Seedance 2, Kling 3, Veo 3, Sora 2, Runway Gen-4, Hailuo, Vidu |
 | `gen_audio/`     | Character voice, dialogue, and game sound generation | Seed Audio, Qwen3-TTS, and Woosh-DFlow implemented; other speech and SFX backends are candidates |
 | `reasoning/`     | LLMs / VLMs used by the pipeline     | Claude, GPT-5.5, GLM, Kimi, DeepSeek, Gemini, Qwen, Grok, Llama, Mistral |

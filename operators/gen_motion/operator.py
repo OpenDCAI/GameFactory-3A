@@ -13,16 +13,7 @@ TASK_KIND = "motion"
 # Coincident-vertex merge for vibe meshes (UV / normal seams), relative to the bounding-box scale; the reference
 # framework welds the same way before skinning so graph smoothing and gating see one surface per scene node.
 MESH_WELD_TOLERANCE_RATIO = 1e-5
-SUPPORTED_TASK_TYPES = {
-    "retarget", "rig", "text_to_motion", "humanoid",
-    # Cloud-backend equivalents: no local weights, no subprocess, no BVH step.
-    # "cloud_rig"      → TripoRiggingModel only  (analogous to "rig")
-    # "cloud_humanoid" → check + rig + animate    (analogous to "humanoid")
-    "cloud_rig", "cloud_humanoid",
-    # "vibe"          → skeleton + skinning + clip
-    # "vibe_retarget" → the above, then the normal bpy retarget stage
-    "vibe", "vibe_retarget",
-}
+SUPPORTED_TASK_TYPES = {"vibe", "retarget"}
 
 #: Artifact key -> filename, one directory per task.
 _PER_GAME_NAMES = {
@@ -38,12 +29,8 @@ _PER_GAME_NAMES = {
     "anim_only_fbx_path": "animation.fbx",
     "mapping_path": "mapping.json",
     "retarget_info_path": "retarget_info.json",
-    "rigged_glb_path": "rigged.glb",
     "animated_glb_path": "animated.glb",
-    "rig_check_path": "rig_check.json",
     "rig_report_path": "rig_report.json",
-    "anim_report_path": "anim_report.json",
-    "converted_path": "converted.fbx",
     "skin_report_path": "skin_report.json",
     "vibe_report_path": "vibe_report.json",
 }
@@ -63,19 +50,15 @@ _LEGACY_SUFFIXES = {
     "anim_only_fbx_path": "_anim_only.fbx",
     "mapping_path": "_mapping.json",
     "retarget_info_path": "_retarget_info.json",
-    "rigged_glb_path": "_rigged.glb",
     "animated_glb_path": "_animated.glb",
-    "rig_check_path": "_rig_check.json",
     "rig_report_path": "_rig_report.json",
-    "anim_report_path": "_anim_report.json",
-    "converted_path": "_converted.fbx",
     "skin_report_path": "_skin_report.json",
     "vibe_report_path": "_vibe_report.json",
 }
 
 
 class GenMotionOperator:
-    """Run one of the four human-motion stages under the shared motion kind."""
+    """Run rigging, motion generation and retargeting tasks."""
 
     def __init__(
         self,
@@ -84,25 +67,11 @@ class GenMotionOperator:
         run_id: str = "default",
         default_game_id: Optional[str] = None,
         *,
-        puppeteer_model: Any | None = None,
-        momask_model: Any | None = None,
-        # Cloud backend slots. Injected the same way the local ones are, so the
-        # operator never learns which provider is behind them (R6 swappability).
-        rig_check_model: Any | None = None,
-        cloud_rig_model: Any | None = None,
-        cloud_animation_model: Any | None = None,
-        cloud_format_model: Any | None = None,
         device: str = "cpu",
         verbose: bool = False,
         retarget_fn: Callable[..., dict] | None = None,
     ):
         self.bpy_python = str(bpy_python) if bpy_python else None
-        self.puppeteer_model = puppeteer_model
-        self.momask_model = momask_model
-        self.rig_check_model = rig_check_model
-        self.cloud_rig_model = cloud_rig_model
-        self.cloud_animation_model = cloud_animation_model
-        self.cloud_format_model = cloud_format_model
         self.run_id = run_id
         self.default_game_id = default_game_id
         self.device = str(device)
@@ -192,103 +161,6 @@ class GenMotionOperator:
             )
             return Path(fetched["motion_path"])
         return self._required_path(inp, "source_motion_path")
-
-    @staticmethod
-    def _required_prompt(inp: dict) -> str:
-        prompt = inp.get("prompt")
-        if not isinstance(prompt, str) or not prompt.strip():
-            raise ValueError("Motion task requires a non-empty 'prompt'.")
-        return prompt.strip()
-
-    def _rig(
-        self,
-        target_mesh: Path,
-        outputs: dict[str, Path],
-        inp: dict,
-        seed: int,
-    ) -> dict[str, Any]:
-        if self.puppeteer_model is None:
-            raise RuntimeError(
-                "task_type='rig' and 'humanoid' require PuppeteerModel. "
-                "Configure --puppeteer-model-path and --puppeteer-python."
-            )
-        from .funcs.rig_character import rig_character
-
-        artifacts = rig_character(
-            target_mesh.read_bytes(),
-            self.puppeteer_model,
-            mesh_format=target_mesh.suffix,
-            seed=seed,
-            post_filter=bool(inp.get("post_filter", True)),
-        )
-        _write_text(outputs["rig_path"], artifacts.get("rig_text"), "rig")
-        _write_text(
-            outputs["skeleton_path"],
-            artifacts.get("skeleton_text"),
-            "skeleton",
-        )
-        _write_bytes(
-            outputs["mesh_obj_path"],
-            artifacts.get("mesh_obj_bytes"),
-            "mesh OBJ",
-        )
-        return artifacts
-
-    def _generate_motion(
-        self,
-        prompt: str,
-        outputs: dict[str, Path],
-        inp: dict,
-        seed: int,
-    ) -> dict[str, Any]:
-        if self.momask_model is None:
-            raise RuntimeError(
-                "task_type='text_to_motion' and 'humanoid' require "
-                "MoMaskModel. Configure --momask-model-path and "
-                "--momask-python."
-            )
-        from .funcs.generate_motion import generate_motion
-
-        artifacts = generate_motion(
-            prompt,
-            self.momask_model,
-            seed=seed,
-            motion_length=int(inp.get("motion_length", 0)),
-            repeat_times=int(inp.get("repeat_times", 1)),
-            cond_scale=float(inp.get("cond_scale", 4.0)),
-            time_steps=int(inp.get("time_steps", 18)),
-            temperature=float(inp.get("temperature", 1.0)),
-            use_ik=bool(inp.get("use_ik", True)),
-            in_place=bool(inp.get("in_place", False)),
-            in_place_lock_height=bool(
-                inp.get("in_place_lock_height", False)
-            ),
-        )
-        _write_bytes(
-            outputs["motion_bvh_path"],
-            artifacts.get("bvh_bytes"),
-            "selected motion BVH",
-        )
-        optional = (
-            ("raw_motion_bvh_path", "raw_bvh_bytes"),
-            ("ik_motion_bvh_path", "ik_bvh_bytes"),
-            ("preview_mp4_path", "preview_mp4_bytes"),
-        )
-        for output_key, artifact_key in optional:
-            value = artifacts.get(artifact_key)
-            if value:
-                _write_bytes(outputs[output_key], value, artifact_key)
-
-        joints = artifacts.get("joints")
-        if joints is not None:
-            import numpy as np
-
-            outputs["joints_npy_path"].parent.mkdir(
-                parents=True,
-                exist_ok=True,
-            )
-            np.save(outputs["joints_npy_path"], joints, allow_pickle=False)
-        return artifacts
 
     @staticmethod
     def _resolve_mapping(inp: dict) -> Path | None:
@@ -395,15 +267,6 @@ class GenMotionOperator:
         config = normalize_config(config)
         mesh = None
         has_mesh = bool(inp.get("target_mesh_path") or inp.get("target_glb_path"))
-        if inp.get("task_type", "").lower() == "vibe_retarget":
-            if not has_mesh or not isinstance(config.get("skinning"), dict):
-                raise ValueError("vibe_retarget requires a target mesh and explicit skinning config")
-            rhythm = config.get("rhythm")
-            if not isinstance(rhythm, dict) or "fps" not in rhythm:
-                raise ValueError("vibe_retarget requires config.rhythm.fps")
-            fps = float(rhythm["fps"])
-            if not fps.is_integer() or fps < 1:
-                raise ValueError("vibe_retarget requires positive integer fps; use vibe for fractional-fps BVH")
         if has_mesh:
             from .funcs.vibe_motion_utils.skeleton import mesh_from_arrays
 
@@ -458,7 +321,7 @@ class GenMotionOperator:
         return artifacts
 
     def run(self, inp: dict) -> dict:
-        """Execute a retarget, rig, text-to-motion or humanoid task."""
+        """Execute a motion task and return its artifact paths."""
         task_type = str(inp.get("task_type", "retarget")).lower()
         if task_type not in SUPPORTED_TASK_TYPES:
             raise NotImplementedError(
@@ -472,45 +335,14 @@ class GenMotionOperator:
         target_mesh: Path | None = None
         source_motion: Path | None = None
         target_rig: Path | None = None
-        rig_artifacts: dict[str, Any] | None = None
-        motion_artifacts: dict[str, Any] | None = None
         retarget_artifacts: dict[str, Any] | None = None
         vibe_artifacts: dict[str, Any] | None = None
 
         t0 = time.time()
-        if task_type in {"vibe", "vibe_retarget"}:
+        if task_type == "vibe":
             vibe_artifacts = self._vibe(outputs, inp)
-            motion_artifacts = vibe_artifacts
-            if task_type == "vibe_retarget":
-                if not all(vibe_artifacts.get(key) for key in (
-                    "rig_text", "mesh_obj_bytes", "bvh_bytes", "skin_report_json",
-                )):
-                    raise RuntimeError("vibe_retarget requires a rig, weighted mesh and BVH from this run")
-                target_mesh = outputs["mesh_obj_path"]
-                target_rig = outputs["rig_path"]
-                source_motion = outputs["motion_bvh_path"]
-                retarget_artifacts = self._retarget(
-                    source_motion,
-                    target_mesh,
-                    target_rig,
-                    outputs,
-                    inp,
-                    fps=int(vibe_artifacts["fps"]),
-                )
 
-        if task_type in {"rig", "humanoid"}:
-            target_mesh = self._target_mesh(inp)
-            rig_artifacts = self._rig(target_mesh, outputs, inp, seed)
-
-        if task_type in {"text_to_motion", "humanoid"}:
-            motion_artifacts = self._generate_motion(
-                self._required_prompt(inp),
-                outputs,
-                inp,
-                seed,
-            )
-
-        if task_type == "retarget":
+        else:
             target_mesh = self._target_mesh(inp)
             target_rig = self._required_path(inp, "target_rig_path")
             source_motion = self._source_motion(inp, outputs)
@@ -522,232 +354,9 @@ class GenMotionOperator:
                 inp,
                 fps=int(inp.get("fps", 30)),
             )
-        elif task_type == "humanoid":
-            # The generated clip and the rig just written, not anything the
-            # task named: the three stages have to agree.
-            source_motion = outputs["motion_bvh_path"]
-            target_rig = outputs["rig_path"]
-            retarget_artifacts = self._retarget(
-                source_motion,
-                target_mesh,
-                target_rig,
-                outputs,
-                inp,
-                fps=int((motion_artifacts or {}).get("fps", 20)),
-            )
-
-        # ── Cloud-backend branches ──────────────────────────────────────────────
-        cloud_rig_result: dict[str, Any] | None = None
-        cloud_anim_result: dict[str, Any] | None = None
-
-        if task_type in {"cloud_rig", "cloud_humanoid"}:
-            from models.gen_motion.tripo_rigging_model import (
-                ANIMATABLE_SPEC,
-                RIG_TYPES,
-                UNCLASSIFIED,
-                default_preset,
-            )
-
-            from .funcs.cloud_rig_animate import (
-                animate_rigged,
-                check_riggable,
-                rig_mesh,
-            )
-
-            def _validated_rig_type(value: Any) -> str:
-                """A `rig_type` the rigging endpoint accepts, or a clear refusal.
-
-                Only reached when rig-check was skipped. An unknown value is
-                rejected here rather than at the submit call, which would be
-                billed and would report the mistake as a generic parameter error.
-                """
-                candidate = str(value).strip().lower()
-                if candidate not in RIG_TYPES:
-                    raise ValueError(
-                        f"rig_type={value!r} is not accepted. Use one of "
-                        f"{', '.join(sorted(RIG_TYPES))}, or drop "
-                        "skip_rig_check and let rig-check classify the mesh."
-                    )
-                return candidate
-
-            # A URL, because these endpoints fetch the mesh themselves. A local
-            # path is still read when one is given, so the model layer can key
-            # its cache on content rather than on the hosting URL.
-            mesh_url = str(inp.get("mesh_url") or "").strip()
-            if not mesh_url:
-                raise ValueError(
-                    "Cloud motion tasks need 'mesh_url' — a public http(s) "
-                    "link to the mesh. The provider downloads it server-side; "
-                    "there is no upload endpoint and a data: URI is rejected."
-                )
-            mesh_bytes: bytes | None = None
-            if inp.get("target_mesh_path") or inp.get("target_glb_path"):
-                target_mesh = self._target_mesh(inp)
-                mesh_bytes = target_mesh.read_bytes()
-                mesh_fmt = target_mesh.suffix
-            else:
-                mesh_fmt = "." + mesh_url.rsplit(".", 1)[-1].split("?")[0].lower()
-
-            out_format = str(inp.get("out_format", "glb")).lower().lstrip(".")
-
-            # Rig-check first: it reports whether the mesh can be rigged and
-            # classifies its body plan into a `rig_type`.
-            if self.rig_check_model is not None and not inp.get("skip_rig_check"):
-                import json as _json
-
-                check_result = check_riggable(
-                    mesh_url, self.rig_check_model,
-                    mesh_bytes=mesh_bytes, mesh_format=mesh_fmt,
-                )
-                check_path = outputs["rig_check_path"]
-                check_path.parent.mkdir(parents=True, exist_ok=True)
-                check_path.write_text(
-                    _json.dumps(check_result["raw"], indent=2), encoding="utf-8"
-                )
-                if not check_result["riggable"]:
-                    if check_result.get("unclassified"):
-                        detail = (
-                            "the mesh has no recognised body plan (rig_type="
-                            f"{UNCLASSIFIED!r}), so there is no topology to rig "
-                            "it as"
-                        )
-                    else:
-                        detail = (
-                            "the mesh was classified as "
-                            f"{check_result['rig_type']!r} but still refused"
-                        )
-                    raise RuntimeError(
-                        f"Rig-check refused this mesh: {detail}. Rigging it "
-                        "anyway is billed and returns a skeleton whose joints "
-                        "are mostly unnamed, which no preset clip can drive. "
-                        "Supply a different mesh, or set skip_rig_check=true to "
-                        "override deliberately."
-                    )
-                # Prefer the service's classification over any task guess.
-                rig_type = check_result["rig_type"]
-            else:
-                rig_type = _validated_rig_type(inp.get("rig_type", "biped"))
-
-            if self.cloud_rig_model is None:
-                raise RuntimeError(
-                    "task_type='cloud_rig' and 'cloud_humanoid' require a "
-                    "cloud_rig_model. Pass TripoRiggingModel() to the operator."
-                )
-
-            # A rig that will be animated must use the tripo naming spec: the
-            # retarget step refuses mixamo-named skeletons outright.
-            rig_spec = str(inp.get("rig_spec", "tripo"))
-            if task_type == "cloud_humanoid" and rig_spec != ANIMATABLE_SPEC:
-                raise ValueError(
-                    f"rig_spec={rig_spec!r} cannot be animated — the retarget "
-                    f"step only accepts {ANIMATABLE_SPEC!r}. Use task_type="
-                    "'cloud_rig' for a mixamo-named rig, or switch the spec."
-                )
-
-            cloud_rig_result = rig_mesh(
-                mesh_url, self.cloud_rig_model,
-                mesh_bytes=mesh_bytes, mesh_format=mesh_fmt,
-                rig_type=rig_type,
-                rig_spec=rig_spec,
-                out_format=out_format,
-                seed=seed,
-                # Retried because rigging is non-deterministic. Each attempt is
-                # billed, so the default is 1.
-                attempts=int(inp.get("rig_attempts", 1)),
-            )
-            rigged_path = _with_ext(outputs["rigged_glb_path"], out_format)
-            rigged_path.parent.mkdir(parents=True, exist_ok=True)
-            rigged_path.write_bytes(_artifact_bytes(cloud_rig_result))
-            outputs["rigged_glb_path"] = rigged_path
-
-            # Written beside the rig: named vs unresolved joints and the
-            # limb-chain count.
-            rig_report = cloud_rig_result.get("rig_report")
-            if rig_report:
-                import json as _json
-
-                from models.gen_motion.tripo_rigging_model import (
-                    EXPECTED_LIMBS,
-                    rig_quality_note,
-                )
-
-                report_path = outputs["rig_report_path"]
-                report_path.parent.mkdir(parents=True, exist_ok=True)
-                report_path.write_text(
-                    _json.dumps({
-                        "rig_type": rig_type,
-                        "attempts": cloud_rig_result.get("rig_attempts"),
-                        "expected_limbs": EXPECTED_LIMBS.get(rig_type.lower(), 0),
-                        **rig_report,
-                    }, indent=2),
-                    encoding="utf-8")
-                logger.info("[gen_motion] rig: %s",
-                            rig_quality_note(rig_report, rig_type))
-
-            if task_type == "cloud_humanoid":
-                if self.cloud_animation_model is None:
-                    raise RuntimeError(
-                        "task_type='cloud_humanoid' requires cloud_animation_model."
-                        " Pass TripoAnimationModel() to the operator."
-                    )
-                # Chained by task id, not by file: the skeleton lives
-                # server-side against the rigging task and expires after 24h.
-                rig_task_id = str(cloud_rig_result.get("task_id") or "").strip()
-                if not rig_task_id:
-                    raise RuntimeError(
-                        "The rigging step returned no task_id, so the animation "
-                        "step has nothing to chain from. A cached rigging "
-                        f"result cannot be animated; the file is at {rigged_path}."
-                    )
-                # The preset must match the rig's topology; the default is
-                # derived from rig_type so the pair cannot drift.
-                animation = str(
-                    inp.get("animation") or default_preset(rig_type)
-                )
-                cloud_anim_result = animate_rigged(
-                    rig_task_id,
-                    self.cloud_animation_model,
-                    animation,
-                    out_format=out_format,
-                    animate_in_place=bool(inp.get("animate_in_place", False)),
-                    seed=seed,
-                )
-                anim_path = _with_ext(outputs["animated_glb_path"], out_format)
-                anim_path.parent.mkdir(parents=True, exist_ok=True)
-                anim_path.write_bytes(_artifact_bytes(cloud_anim_result))
-                outputs["animated_glb_path"] = anim_path
-
-                # Logged rather than raised: a flipped joint shears one limb
-                # and leaves the rest of the body usable.
-                if out_format == "glb":
-                    import json as _json
-
-                    from models.gen_motion.tripo_rigging_model import (
-                        inspect_animation,
-                    )
-
-                    anim_report = inspect_animation(anim_path.read_bytes())
-                    outputs["anim_report_path"].parent.mkdir(
-                        parents=True, exist_ok=True)
-                    outputs["anim_report_path"].write_text(
-                        _json.dumps(anim_report, indent=2), encoding="utf-8")
-                    if anim_report["flipped"]:
-                        logger.warning(
-                            "[gen_motion] retarget inverted %d joint(s) — the "
-                            "mesh will be sheared around %s. Worst deviation "
-                            "%.1f deg.",
-                            len(anim_report["flipped"]),
-                            ", ".join(n for n, _ in anim_report["flipped"][:3]),
-                            anim_report["worst"])
-                    else:
-                        logger.info(
-                            "[gen_motion] clip %s drives %d/%d joints, worst "
-                            "first-frame deviation %.1f deg",
-                            anim_report["clip"], anim_report["moving"],
-                            anim_report["joints"], anim_report["worst"])
-
         elapsed = time.time() - t0
         result = {
+            **dict.fromkeys(outputs),
             "task_id": task_id,
             "retargeted_fbx_path": _artifact_path(
                 retarget_artifacts,
@@ -765,28 +374,12 @@ class GenMotionOperator:
                 retarget_artifacts,
                 "retarget_info_path",
             ),
-            "rig_path": _existing_path(outputs["rig_path"]),
-            "skeleton_path": _existing_path(outputs["skeleton_path"]),
-            "mesh_obj_path": _existing_path(outputs["mesh_obj_path"]),
-            "motion_bvh_path": _existing_path(outputs["motion_bvh_path"]),
-            "raw_motion_bvh_path": _existing_path(
-                outputs["raw_motion_bvh_path"]
-            ),
-            "ik_motion_bvh_path": _existing_path(
-                outputs["ik_motion_bvh_path"]
-            ),
-            "joints_npy_path": _existing_path(outputs["joints_npy_path"]),
-            "preview_mp4_path": _existing_path(outputs["preview_mp4_path"]),
-            # Cloud backend artifacts. Always present as keys (None when the
-            # local backend ran) — never remove or repurpose a returned key.
-            "rigged_glb_path": _existing_path(outputs["rigged_glb_path"]),
-            "animated_glb_path": _existing_path(outputs["animated_glb_path"]),
-            "rig_check_path": _existing_path(outputs["rig_check_path"]),
-            "rig_report_path": _existing_path(outputs["rig_report_path"]),
-            "anim_report_path": _existing_path(outputs["anim_report_path"]),
-            "skin_report_path": _existing_path(outputs["skin_report_path"]),
-            "rig_task_id": (cloud_rig_result or {}).get("task_id"),
-            "animation_task_id": (cloud_anim_result or {}).get("task_id"),
+            # Compatibility with readers of the original result schema.
+            "rigged_glb_path": None,
+            "rig_check_path": None,
+            "anim_report_path": None,
+            "rig_task_id": None,
+            "animation_task_id": None,
             "elapsed_sec": round(elapsed, 2),
             "game_id": game_id,
             "task_kind": TASK_KIND,
@@ -795,6 +388,7 @@ class GenMotionOperator:
         }
 
         if vibe_artifacts is not None:
+            result["converted_path"] = None
             current = {
                 "motion_bvh_path": "bvh_bytes", "joints_npy_path": "joints",
                 "rig_path": "rig_text", "skeleton_path": "skeleton_text",
@@ -802,10 +396,9 @@ class GenMotionOperator:
                 "rig_report_path": "rig_report_json", "vibe_report_path": "vibe_report_json",
                 "animated_glb_path": "animated_glb_bytes",
             }
-            retarget_keys = {"retargeted_fbx_path", "anim_only_fbx_path", "mapping_path", "retarget_info_path"}
-            for key in outputs.keys() - retarget_keys:
-                artifact = current.get(key)
-                result[key] = _existing_path(outputs[key]) if artifact and vibe_artifacts.get(artifact) is not None else None
+            for key, artifact in current.items():
+                if vibe_artifacts.get(artifact) is not None:
+                    result[key] = _existing_path(outputs[key])
 
         if self.output_dir is None:
             from pipeline.common import paths
@@ -826,25 +419,14 @@ class GenMotionOperator:
                     "target_rig_path": (
                         str(target_rig) if target_rig else None
                     ),
-                    "fps": (
-                        float(vibe_artifacts["fps"]) if vibe_artifacts is not None else (
-                            int((motion_artifacts or {}).get("fps", 20))
-                            if motion_artifacts else int(inp.get("fps", 30))
-                        )
-                    ),
-                    "puppeteer_joint_count": (
-                        (rig_artifacts or {}).get("joint_count")
-                    ),
-                    "puppeteer_skin_vertex_count": (
-                        (rig_artifacts or {}).get("skin_vertex_count")
-                    ),
+                    "fps": float(vibe_artifacts["fps"]) if vibe_artifacts else int(inp.get("fps", 30)),
                     "retarget_runtime": self.bpy_python,
                 },
             )
         return result
 
     def run_batch(self, inputs: list[dict]) -> list[dict]:
-        """Run tasks serially so large models never overlap in GPU memory."""
+        """Run motion tasks serially."""
         return [self.run(inp) for inp in inputs]
 
     def eval(self, result: dict, task: dict) -> dict:
@@ -957,7 +539,7 @@ def _load_glb_arrays(path: Path) -> tuple[Any, Any, Any]:
 
 def _write_text(path: Path, value: Any, label: str) -> None:
     if not isinstance(value, str) or not value:
-        raise RuntimeError(f"Puppeteer returned no usable {label} text.")
+        raise RuntimeError(f"Motion operator produced no usable {label} text.")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(value, encoding="utf-8")
 
@@ -971,21 +553,6 @@ def _write_bytes(path: Path, value: Any, label: str) -> None:
 
 def _existing_path(path: Path) -> str | None:
     return str(path) if path.is_file() and path.stat().st_size > 0 else None
-
-
-def _with_ext(path: Path, ext: str) -> Path:
-    """Re-suffix an artifact to match the container actually returned.
-
-    The stem is fixed (`rigged`, `animated`) but the container is the task's
-    choice, and a mismatched suffix is only reported later, by an importer.
-    """
-    return path.with_suffix(f".{ext.lstrip('.').lower()}")
-
-
-def _artifact_bytes(result: dict[str, Any]) -> bytes:
-    """The file content a cloud stage produced, under either returned key."""
-    payload = result.get("file_bytes") or result.get("glb_bytes")
-    return bytes(payload)  # type: ignore[arg-type]
 
 
 def _artifact_path(

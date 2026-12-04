@@ -638,29 +638,18 @@ class ExplicitRiggingTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'cube.obj'
             path.write_text(skeleton.mesh_to_obj(self.mesh, precision=6))
-            for task_type in ('vibe', 'vibe_retarget'):
-                retarget = Mock(return_value={})
-                operator = operator_module.GenMotionOperator(output_dir=directory, retarget_fn=retarget)
-                task = {'task_type': task_type, 'task_id': task_type, 'target_mesh_path': str(path),
-                        'config': motion_config(fitted=False, skinned=True)}
-                before = deepcopy(task)
-                with patch.object(operator_module, '_load_mesh_arrays', return_value=(VERTICES, FACES)) as loader:
-                    result = operator.run(task)
-                loader.assert_called_once_with(path)
-                self.assertEqual(task, before)
-                self.assertTrue(Path(result['animated_glb_path']).read_bytes().startswith(b'glTF'))
-                self.assertTrue(Path(result['motion_bvh_path']).read_bytes().startswith(b'HIERARCHY'))
-                if task_type == 'vibe_retarget':
-                    retarget.assert_called_once()
-                    for argument, artifact in (
-                        ('target_mesh_path', 'mesh_obj_path'),
-                        ('target_rig_path', 'rig_path'),
-                        ('source_motion_path', 'motion_bvh_path'),
-                    ):
-                        self.assertEqual(retarget.call_args.kwargs[argument], result[artifact])
-                    self.assertEqual(retarget.call_args.kwargs['fps'], 12)
-                else:
-                    retarget.assert_not_called()
+            retarget = Mock(return_value={})
+            operator = operator_module.GenMotionOperator(output_dir=directory, retarget_fn=retarget)
+            task = {'task_type': 'vibe', 'task_id': 'vibe', 'target_mesh_path': str(path),
+                    'config': motion_config(fitted=False, skinned=True)}
+            before = deepcopy(task)
+            with patch.object(operator_module, '_load_mesh_arrays', return_value=(VERTICES, FACES)) as loader:
+                result = operator.run(task)
+            loader.assert_called_once_with(path)
+            self.assertEqual(task, before)
+            self.assertTrue(Path(result['animated_glb_path']).read_bytes().startswith(b'glTF'))
+            self.assertTrue(Path(result['motion_bvh_path']).read_bytes().startswith(b'HIERARCHY'))
+            retarget.assert_not_called()
 
 
 class PortedRiggingTest(unittest.TestCase):
