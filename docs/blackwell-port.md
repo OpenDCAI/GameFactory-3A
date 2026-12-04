@@ -13,8 +13,9 @@ Scope: Puppeteer skeleton + skinning (`--task-type rig`), MoMask
 
 ## Install
 
-Linux or WSL2 with a working `nvidia-smi`, Conda (Miniforge) and Git. No
-system compiler or CUDA toolkit is needed; both come from conda-forge.
+Linux or WSL2 with a working `nvidia-smi`, Conda (Miniforge), Git and `flock`
+(util-linux). No system compiler or CUDA toolkit is needed; both come from
+conda-forge.
 
 ```bash
 bash scripts/asset_env_setup/gen_motion/install_cu128.sh
@@ -27,19 +28,29 @@ Options: `--skip-weights`, `--skip-pytorch3d`, `--skip-retarget`,
   builds target: a `;`-separated list drawn from `8.0`, `9.0`, `10.0`, `12.0`
   (the set flash-attn 2.8.3 can build), for example `"8.0;12.0"`. Changing it
   rebuilds flash-attn and pytorch3d on the next run.
-- Environment names are looked up in conda's `envs_dirs`; each is resolved
+- Environment names must match `^[A-Za-z0-9][A-Za-z0-9._-]*$` and may not be
+  `base` or `root`. They are looked up in conda's `envs_dirs`; each is resolved
   once to a path and that path is used for every later step. A name that
-  exists in more than one `envs_dirs` entry is refused.
+  exists in more than one `envs_dirs` entry is refused. A new environment goes
+  into the first `envs_dirs` entry that is writable.
+- One installer run at a time per environment: the installer holds a lock
+  file `.a3gf_install_cu128.<name>.lock` beside each environment while it
+  runs. The (empty) lock files stay in the envs directory afterwards.
 - The installer changes an existing environment only if it created it (it
   leaves the marker file `.a3gf_install_cu128` inside), so an environment built
   by `install.sh` under the same name is refused. Set `A3GF_PUPPETEER_ENV` /
   `A3GF_MOMASK_ENV` to keep both side by side. An unmarked retarget
-  environment that already has Python 3.11 and bpy 4.2.0 is used as it is.
-  `A3GF_ADOPT_ENVS=1` takes over other unmarked environments that already have
-  the expected Python (3.12 / 3.11 / 3.11) and, for Puppeteer and MoMask,
-  PyTorch 2.11.0+cu128.
-- In the other direction, `install.sh` refuses a Puppeteer or MoMask
-  environment that carries the marker.
+  environment is used as it is if its own `bin/python` is Python 3.11 and
+  imports bpy 4.2.0, mathutils, numpy and trimesh. `A3GF_ADOPT_ENVS=1` takes
+  over other unmarked environments that already have the expected Python
+  (3.12 / 3.11 / 3.11) and, for Puppeteer and MoMask, PyTorch 2.11.0+cu128.
+- An environment marked for another role, a marker that is not a regular
+  file, and a partly created directory are always refused and have to be
+  removed by hand; the installer deletes nothing.
+- In the other direction, `install.sh` refuses any of its three target names
+  that carries the marker (a retarget marker on the retarget name is fine),
+  before it writes anything.
+- The GPU checks run before the weights are downloaded.
 
 `runtime_env.sh` looks up all three default environment names. Source it only
 after a complete install with default names; after `--skip-momask`,
@@ -87,20 +98,26 @@ without any check, as it always has.
 How the wrapper treats PyTorch's own variables when they are already set in
 the caller's environment:
 
-- `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1` is passed on to Puppeteer unchanged, so
-  it enables unrestricted loading there without the `A3GF_` flag.
-- `TORCH_FORCE_WEIGHTS_ONLY_LOAD=1` wins over
-  `A3GF_PUPPETEER_TRUST_CHECKPOINTS` (PyTorch rejects both force variables
-  together); Puppeteer then fails and the hint says so.
+- `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1` alone is passed on to Puppeteer
+  unchanged, so it enables unrestricted loading there without the `A3GF_`
+  flag.
+- `TORCH_FORCE_WEIGHTS_ONLY_LOAD=1` wins over both
+  `A3GF_PUPPETEER_TRUST_CHECKPOINTS` and an inherited
+  `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD` (PyTorch 2.11 rejects both force
+  variables together, so the second is not passed on). Puppeteer then fails
+  and the hint says to unset it and set the trust flag.
 
 The four MoMask checkpoints load under the default check and need no opt-in;
 `MoMaskModel` removes `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD` from its subprocess
 environment. `download_weights.py` accepts the MoMask archive
 (`momask_humanml3d_models.zip`, 188067025 bytes) only if its SHA-256 is
-`3ed737fe352c4cdc671b0c133d6c0090690468d58832bd883686188d5f333ec7`; a download
-with another digest is not kept. Checkpoint files that already match the
-archive are left alone, changed ones are replaced, and symbolic links in the
-checkpoint directory are refused. This applies to `install.sh` users too.
+`3ed737fe352c4cdc671b0c133d6c0090690468d58832bd883686188d5f333ec7`; a completed
+download that is not a ZIP file or has another digest is not kept. Checkpoint
+files that already match the archive are left alone and changed ones are
+replaced one file at a time, after all paths were checked for conflicts. The
+checkpoint directory itself may be a symbolic link (for example to another
+disk); links to entries inside it are refused. This applies to `install.sh`
+users too.
 
 ## Pins
 
@@ -161,7 +178,9 @@ CUDA.
    ("Cannot retrieve the public link of the file"); 6.5.2 downloads it. Both
    installers now pin 6.5.2. (Checked for `install.sh` only as far as pip
    resolving 6.5.2 for Python 3.10.) Items 4 and 5 and the marker check
-   described under "Install" are the only changes to `install.sh`.
+   described under "Install" are the only changes to `install.sh`. That check
+   reads `conda info --json` with conda's base interpreter and stops the
+   installer if it cannot.
 6. **MoMask on Python 3.12.** Not possible without patching MoMask: numpy
    1.26 fails `import numpy.core.umath_tests` ("cannot load _umath_tests
    module"). The MoMask environment therefore stays on numpy 1.23.5 and uses
@@ -178,7 +197,8 @@ RTX 5080 (16303 MiB, driver 621.47), WSL2 Ubuntu 24.04, 32 threads, 30 GB RAM,
 The step times are from the first build, which was done one step at a time
 with cold download caches. They are not parts of the total in the last row,
 which is a later single run of the whole installer with warm pip and conda
-caches and the Puppeteer weights already present.
+caches and the Puppeteer weights already present, measured with an earlier
+revision of this installer (before the ownership checks were added).
 
 | Install step | Time |
 |---|---|
@@ -220,8 +240,8 @@ repository, so its rows are indicative and cannot be reproduced from here.
 | `--task-type humanoid` (rig + motion + retarget, upright humanoid fixture) | 91 s | 7333 MiB |
 
 GPU memory was sampled with `nvidia-smi` every 0.5 s and includes whatever the
-other applications on the GPU did in that window, so read the peak as a range
-of roughly 5000-8300 MiB. Total use reached 15300 of 16303 MiB while the editor
+other applications on the GPU did in that window, so read the rigging peak as
+a range of roughly 5000-8300 MiB. Total use reached 15300 of 16303 MiB while the editor
 was open. Two seconds after each run, used memory was within 20 MiB of, or
 below, the value before the run: both stages are subprocesses and release
 their memory on exit.
@@ -243,8 +263,9 @@ differ by at most 1e-4.
   rendered and looked at: the figure walks and raises an arm.
 - CPU suites unchanged: `test.test_vibe_rigging test.test_vibe_motion` 75/75
   with scipy 1.15.3 and 1.16.3 (scipy 1.17.1 fails 19 of them, as before the
-  port); `test.test_gen_motion` 42 run, 2 skipped without the real-chain
-  variables; `test/harness/smoke.py` 6 kinds.
+  port); `test.test_gen_motion` 52 run, 2 skipped (with
+  `A3GF_RETARGET_BPY_PYTHON` set and no real-chain variables);
+  `test/harness/smoke.py` 6 kinds.
 
 Not verified: the cu118 path on an older GPU (including `install.sh` with
 gdown 6.5.2), architecture lists other than `12.0`, and Puppeteer's

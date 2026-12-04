@@ -95,16 +95,27 @@ def _stream_sha256(handle) -> str:
     return digest.hexdigest()
 
 
+#: Prefix of the staging directory created inside the destination. Archive
+#: members under such a name are refused so they can never collide with it.
+STAGING_PREFIX = ".a3gf_staging_"
+
+
 def _member_target(destination: Path, name: str) -> Path:
     """Path of an archive member below ``destination``.
 
-    Refuses names that leave ``destination`` and existing symbolic links on
-    the way, so neither a comparison nor a write follows a link elsewhere.
+    Refuses names that leave ``destination``, names under the staging
+    prefix, and existing symbolic links on the way below ``destination``, so
+    neither a comparison nor a write follows a link elsewhere. ``destination``
+    itself and its parents may be links (for example a checkpoints folder
+    kept on another disk); they are not checked.
     """
+    parts = Path(name).parts
+    if parts and parts[0].startswith(STAGING_PREFIX):
+        raise RuntimeError(f"Reserved path in MoMask archive: {name}")
     root = destination.resolve()
     target = destination / name
     current = destination
-    for part in Path(name).parts:
+    for part in parts:
         current = current / part
         if current.is_symlink():
             raise RuntimeError(
@@ -120,8 +131,15 @@ def _verified_extract(archive: Path, destination: Path, sha256: str) -> bool:
     """Bring ``destination`` in line with ``archive`` if it has the digest.
 
     Files whose SHA-256 already equals the archive member are left alone.
-    The others are first written to a staging directory and only then moved
-    into place, so a failed run does not leave half-written checkpoints.
+    Before anything is replaced, every member is checked: a path that exists
+    with the wrong type (a directory where a file belongs, or a file where a
+    directory belongs) aborts the run with nothing replaced. Changed files are
+    written to a hidden staging directory inside ``destination`` (same
+    filesystem as the targets) and then moved into place one by one with
+    ``os.replace``. Each file is replaced atomically, but the set is not: an
+    error part-way through can leave some files new and others old, and a
+    rerun finishes the job. Symbolic links are refused only for entries
+    inside ``destination``; ``destination`` itself may be a link.
     Returns whether anything was written.
     """
     actual = _sha256(archive)
@@ -132,13 +150,15 @@ def _verified_extract(archive: Path, destination: Path, sha256: str) -> bool:
             "published a new archive, review it and update MOMASK_SHA256."
         )
     destination.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=".a3gf_staging_", dir=destination.parent))
+    staging: Path | None = None
     try:
         with zipfile.ZipFile(archive) as bundle:
             members = [
                 (item, _member_target(destination, item.filename))
                 for item in bundle.infolist()
             ]
+            _check_conflicts(destination, members)
+            staging = Path(tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=destination))
             directories = [target for item, target in members if item.is_dir()]
             pending: list[tuple[Path, Path]] = []
             for item, target in members:
@@ -160,7 +180,33 @@ def _verified_extract(archive: Path, destination: Path, sha256: str) -> bool:
             os.replace(staged, target)
         return bool(pending or missing)
     finally:
-        shutil.rmtree(staging, ignore_errors=True)
+        if staging is not None:
+            shutil.rmtree(staging, ignore_errors=True)
+
+
+def _check_conflicts(destination: Path, members: list) -> None:
+    """Refuse members whose path exists below ``destination`` as another type."""
+    for item, target in members:
+        relative = target.relative_to(destination)
+        current = destination
+        for part in relative.parts[:-1]:
+            current = current / part
+            if current.exists() and not current.is_dir():
+                raise RuntimeError(
+                    f"Cannot extract {item.filename}: {current} is a file, "
+                    "expected a directory. Move it away and run again."
+                )
+        if item.is_dir():
+            if target.exists() and not target.is_dir():
+                raise RuntimeError(
+                    f"Cannot extract {item.filename}: {target} is a file, "
+                    "expected a directory. Move it away and run again."
+                )
+        elif target.exists() and not target.is_file():
+            raise RuntimeError(
+                f"Cannot extract {item.filename}: {target} is a directory, "
+                "expected a file. Move it away and run again."
+            )
 
 
 def _download_momask(source: Path, cache: Path) -> list[Path]:
@@ -178,6 +224,16 @@ def _download_momask(source: Path, cache: Path) -> list[Path]:
             resume=True,
         )
         if not result or not zipfile.is_zipfile(partial):
+            # gdown keeps unfinished data in its own temporary file and only
+            # returns a path once the output is complete. A completed output
+            # that is no ZIP (an HTML quota page, say) must go: with
+            # resume=True gdown would hand it back on every retry.
+            if result and partial.is_file():
+                partial.unlink()
+                raise RuntimeError(
+                    f"MoMask download is not a valid ZIP: {partial}; it was "
+                    "not kept. Run again to download it afresh."
+                )
             raise RuntimeError(f"MoMask download is not a valid ZIP: {partial}")
         actual = _sha256(partial)
         if actual != MOMASK_SHA256:

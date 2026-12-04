@@ -60,13 +60,23 @@ Optional environment variables:
   A3GF_ADOPT_ENVS      set to 1 to take over existing unmarked environments
   MAX_JOBS             extension build jobs (default: 4)
 
-Environment names are looked up in conda's envs_dirs. The installer changes an
-existing environment only if it created it (it leaves the marker file
-.a3gf_install_cu128 inside). An unmarked retarget environment that already has
-Python 3.11 and bpy 4.2.0 is used as it is. Anything else is refused: remove
-it, choose another name, or set A3GF_ADOPT_ENVS=1 if it already has the
-expected Python (and, for Puppeteer and MoMask, PyTorch 2.11.0+cu128).
-install.sh refuses the Puppeteer and MoMask environments created here.
+Environment names must match ^[A-Za-z0-9][A-Za-z0-9._-]*$, must differ from
+each other, and cannot be base or root. They are looked up in conda's
+envs_dirs; a new environment goes into the first entry that is (or can be
+created as) a writable directory. Each target is locked for the whole run
+with flock (lock file .a3gf_install_cu128.<name>.lock beside it), so a second
+run on the same environment stops at once.
+
+The installer changes an existing environment only if it created it for the
+same role (it leaves the marker file .a3gf_install_cu128 inside). An
+environment whose marker belongs to another role or is not a regular file is
+always refused, as is a directory left half-created by an interrupted run;
+nothing is deleted. An unmarked retarget environment whose own bin/python is
+Python 3.11 and imports bpy 4.2.0, mathutils, numpy and trimesh is used as it
+is. Any other unmarked environment is refused: remove it, choose another name,
+or set A3GF_ADOPT_ENVS=1 if its bin/python already has the expected Python
+(and, for Puppeteer and MoMask, PyTorch 2.11.0+cu128).
+install.sh refuses the environments created here (except retarget).
 
 The downloaded weights have their own licences; several allow non-commercial
 use only. See docs/blackwell-port.md before using output outside research.
@@ -89,6 +99,33 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
+# Conda expands $VAR and ~ in -p paths and reserves base and root, so the
+# names are restricted before anything else happens.
+NAME_PATTERN='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+check_env_name() {
+  if [[ ! "$1" =~ ${NAME_PATTERN} ]] || [[ "$1" == "base" ]] || [[ "$1" == "root" ]]; then
+    echo "$2 must match ${NAME_PATTERN} and must not be base or root; got: '$1'" >&2
+    exit 2
+  fi
+}
+ROLES=(puppeteer)
+[[ "${INSTALL_MOMASK}" -eq 1 ]] && ROLES+=(momask)
+[[ "${INSTALL_RETARGET}" -eq 1 ]] && ROLES+=(retarget)
+SELECTED_NAMES=("${PUPPETEER_ENV}")
+check_env_name "${PUPPETEER_ENV}" A3GF_PUPPETEER_ENV
+if [[ "${INSTALL_MOMASK}" -eq 1 ]]; then
+  check_env_name "${MOMASK_ENV}" A3GF_MOMASK_ENV
+  SELECTED_NAMES+=("${MOMASK_ENV}")
+fi
+if [[ "${INSTALL_RETARGET}" -eq 1 ]]; then
+  check_env_name "${RETARGET_ENV}" A3GF_RETARGET_ENV
+  SELECTED_NAMES+=("${RETARGET_ENV}")
+fi
+if [[ -n "$(printf '%s\n' "${SELECTED_NAMES[@]}" | sort | uniq -d)" ]]; then
+  echo "The Puppeteer, MoMask and retarget environments need distinct names." >&2
+  exit 2
+fi
+
 [[ "$(uname -s)" == "Linux" ]] || {
   echo "This installer targets Linux. Windows users can run it in WSL2." >&2
   exit 2
@@ -96,6 +133,9 @@ done
 
 RUNTIME_ROOT="${A3GF_RUNTIME_ROOT:-${XDG_DATA_HOME:-${HOME}/.local/share}/gamefactory3a}"
 CACHE_ROOT="${A3GF_CACHE_ROOT:-${XDG_CACHE_HOME:-${HOME}/.cache}/gamefactory3a}"
+# Absolute, so the exports printed at the end work from any directory.
+[[ "${RUNTIME_ROOT}" == /* ]] || RUNTIME_ROOT="${PWD}/${RUNTIME_ROOT}"
+[[ "${CACHE_ROOT}" == /* ]] || CACHE_ROOT="${PWD}/${CACHE_ROOT}"
 CONDA_BIN="${A3GF_CONDA_BIN:-${CONDA_EXE:-$(command -v conda || true)}}"
 
 [[ -n "${CONDA_BIN}" ]] && "${CONDA_BIN}" --version >/dev/null 2>&1 || {
@@ -110,6 +150,10 @@ CONDA_PYTHON="$("${CONDA_BIN}" info --base)/bin/python"
 }
 command -v git >/dev/null 2>&1 || {
   echo "Git is required to clone Puppeteer and MoMask." >&2
+  exit 2
+}
+command -v flock >/dev/null 2>&1 || {
+  echo "flock (util-linux) is required to lock the target environments." >&2
   exit 2
 }
 PIN_FILES=("${CONSTRAINTS}")
@@ -169,16 +213,21 @@ marker_value() {
 }
 
 # Print "<state><TAB><path>" for the environment `conda ... -n <name>` would
-# use: the first envs_dirs entry holding it, else the first envs_dirs entry.
-# state is absent, env, or claimed (a directory holding only our marker).
+# use: the envs_dirs entry holding it, else the first envs_dirs entry that is,
+# or can be created as, a writable directory (conda's own choice). $2 is
+# "locate" (state is always "path"; nothing is classified) or "classify"
+# (state is absent, env, or claimed: a directory holding only our marker).
 # Fails when conda cannot be queried, when the name exists in more than one
-# envs_dirs entry, or when the path is something else.
+# envs_dirs entry, when no entry is usable, when the path holds $ or ~ (which
+# conda would expand), or when the path is something else, such as a
+# directory left half-created by an interrupted run.
 resolve_env() {
   "${CONDA_BIN}" info --json | \
-    A3GF_ENV_NAME="$1" A3GF_ENV_MARKER="${ENV_MARKER}" "${CONDA_PYTHON}" -c '
+    A3GF_ENV_NAME="$1" A3GF_RESOLVE_MODE="$2" A3GF_ENV_MARKER="${ENV_MARKER}" "${CONDA_PYTHON}" -c '
 import json, os, sys
 
 name = os.environ["A3GF_ENV_NAME"]
+marker = os.environ["A3GF_ENV_MARKER"]
 if not name or name in (".", "..") or name.startswith("-") or any(c in name for c in "/\\\t\n"):
     sys.exit("invalid conda environment name: %r" % name)
 directories = list(dict.fromkeys(
@@ -190,19 +239,61 @@ candidates = [os.path.join(d, name) for d in directories]
 existing = [c for c in candidates if os.path.lexists(c)]
 if len(existing) > 1:
     sys.exit("environment name %r exists in more than one envs_dirs entry: %s" % (name, ", ".join(existing)))
-if not existing:
-    print("absent\t" + candidates[0])
+
+def usable(directory):
+    # conda creates a missing envs directory when its nearest existing
+    # parent is writable.
+    while not os.path.lexists(directory):
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return False
+        directory = parent
+    return os.path.isdir(directory) and os.access(directory, os.W_OK | os.X_OK)
+
+if existing:
+    path = existing[0]
+else:
+    writable = [d for d in directories if usable(d)]
+    if not writable:
+        sys.exit("no envs_dirs entry is a writable directory: %s" % ", ".join(directories))
+    path = os.path.join(writable[0], name)
+if "$" in path or "~" in path:
+    sys.exit("%s contains $ or ~, which conda would expand" % path)
+if os.environ["A3GF_RESOLVE_MODE"] == "locate":
+    print("path\t" + path)
     sys.exit(0)
-path = existing[0]
+if not existing:
+    print("absent\t" + path)
+    sys.exit(0)
 if os.path.islink(path) or not os.path.isdir(path):
     sys.exit("%s exists but is not a directory" % path)
-if os.path.isdir(os.path.join(path, "conda-meta")):
-    print("env\t" + path)
-elif os.path.isfile(os.path.join(path, os.environ["A3GF_ENV_MARKER"])):
+marker_path = os.path.join(path, marker)
+if os.listdir(path) == [marker] and not os.path.islink(marker_path) and os.path.isfile(marker_path):
     print("claimed\t" + path)
+elif os.path.isfile(os.path.join(path, "conda-meta", "history")):
+    print("env\t" + path)
 else:
-    sys.exit("%s exists but is not a conda environment" % path)
+    sys.exit("%s is neither a conda environment (no conda-meta/history) nor a directory "
+             "holding only %s; it may be left from an interrupted run. Nothing was "
+             "changed: remove it or choose another name" % (path, marker))
 '
+}
+
+# Hold an exclusive lock on one target prefix until the installer exits. The
+# lock file sits beside the prefix, in the envs directory resolve_env chose.
+lock_env() {
+  local prefix="$1" lock fd
+  lock="$(dirname "${prefix}")/${ENV_MARKER}.$(basename "${prefix}").lock"
+  mkdir -p "$(dirname "${prefix}")"
+  if [[ -L "${lock}" ]]; then
+    echo "The lock file ${lock} is a symlink; refusing to use it." >&2
+    exit 2
+  fi
+  exec {fd}>>"${lock}"
+  flock -n "${fd}" || {
+    echo "Another installer run is using the environment ${prefix} (${lock} is locked)." >&2
+    exit 2
+  }
 }
 
 # `conda run` does not forward stdin; pass code with -c or as a file.
@@ -212,14 +303,30 @@ env_run() {
   "${CONDA_BIN}" run --no-capture-output -p "${ENV_PREFIX[${role}]}" "$@"
 }
 
-has_marker() {
+# Print none (no marker), match (marker for this role) or foreign (any other
+# content, or a marker that is a symlink or not a regular file).
+marker_state() {
   local file="${ENV_PREFIX[$1]}/${ENV_MARKER}"
-  [[ -f "${file}" ]] && [[ "$(cat "${file}")" == "$(marker_value "$1")" ]]
+  if [[ ! -e "${file}" ]] && [[ ! -L "${file}" ]]; then
+    echo none
+  elif [[ ! -L "${file}" ]] && [[ -f "${file}" ]] && \
+       [[ "$(cat "${file}")" == "$(marker_value "$1")" ]]; then
+    echo match
+  else
+    echo foreign
+  fi
 }
 
-# Does the existing environment already hold the stack this role needs?
+# Does the existing environment already hold the stack this role needs? The
+# probe runs the prefix's own interpreter, as the pipeline does, and prints
+# the reason on failure.
 stack_matches() {
   local role="$1" need_bpy="${2:-0}" library_path="${LD_LIBRARY_PATH:-}"
+  local python="${ENV_PREFIX[$1]}/bin/python"
+  if [[ ! -x "${python}" ]] || [[ -d "${python}" ]]; then
+    echo "no Python interpreter at ${python}" >&2
+    return 1
+  fi
   # The bpy wheel needs the environment's own lib directory to import, as the
   # retarget pipeline sets it.
   [[ "${role}" != "retarget" ]] || \
@@ -229,7 +336,7 @@ stack_matches() {
   A3GF_EXPECT_PYTHON="${ENV_PYTHON[${role}]}" \
   A3GF_EXPECT_TORCH="${TORCH_VERSION}+${CUDA_TAG}" \
   A3GF_EXPECT_BPY="${BPY_VERSION}" \
-  env_run "${role}" python -c '
+  "${python}" -c '
 import os, sys
 have_python = "%d.%d" % sys.version_info[:2]
 if have_python != os.environ["A3GF_EXPECT_PYTHON"]:
@@ -237,9 +344,9 @@ if have_python != os.environ["A3GF_EXPECT_PYTHON"]:
 if os.environ["A3GF_ROLE"] == "retarget":
     if os.environ["A3GF_NEED_BPY"] == "1":
         try:
-            import bpy
+            import bpy, mathutils, numpy, trimesh
         except Exception as exc:
-            sys.exit("bpy cannot be imported: %s" % exc)
+            sys.exit("bpy, mathutils, numpy or trimesh cannot be imported: %s" % exc)
         if bpy.app.version_string.split()[0] != os.environ["A3GF_EXPECT_BPY"]:
             sys.exit("bpy %s (needs %s)" % (bpy.app.version_string, os.environ["A3GF_EXPECT_BPY"]))
     sys.exit(0)
@@ -252,32 +359,59 @@ if torch.__version__ != os.environ["A3GF_EXPECT_TORCH"]:
 '
 }
 
-# Read-only. Decides the action for one role or exits.
+# Locks the target, then decides the action for one role or exits. Writes
+# nothing but the lock file (and the envs directory resolve_env chose for it).
 preflight_env() {
-  local role="$1" resolved
+  local role="$1" location resolved marker reasons=""
   ENV_NAME[${role}]="$2"
   ENV_PYTHON[${role}]="$3"
   ENV_VARIABLE[${role}]="$4"
-  resolved="$(resolve_env "$2")" || {
+  location="$(resolve_env "$2" locate)" || {
+    echo "Could not resolve conda environment '$2' (${4}) with ${CONDA_BIN}." >&2
+    exit 2
+  }
+  location="${location#*$'\t'}"
+  lock_env "${location}"
+  # Classify only while the lock is held.
+  resolved="$(resolve_env "$2" classify)" || {
     echo "Could not resolve conda environment '$2' (${4}) with ${CONDA_BIN}." >&2
     exit 2
   }
   ENV_STATE[${role}]="${resolved%%$'\t'*}"
   ENV_PREFIX[${role}]="${resolved#*$'\t'}"
+  if [[ "${ENV_PREFIX[${role}]}" != "${location}" ]]; then
+    echo "Conda environment '$2' moved from ${location} to ${ENV_PREFIX[${role}]} while it was being locked." >&2
+    exit 2
+  fi
+  [[ "${ENV_STATE[${role}]}" != "absent" ]] || { ENV_ACTION[${role}]=create; return; }
+  marker="$(marker_state "${role}")"
+  if [[ "${marker}" == "foreign" ]]; then
+    echo "Conda environment '$2' (${ENV_PREFIX[${role}]}) has a marker" >&2
+    echo "${ENV_PREFIX[${role}]}/${ENV_MARKER} that is not this installer's marker for ${role}" >&2
+    echo "(other content, or not a regular file). Nothing was changed; remove the" >&2
+    echo "environment or choose another name with $4." >&2
+    exit 2
+  fi
   case "${ENV_STATE[${role}]}" in
-    absent) ENV_ACTION[${role}]=create; return ;;
     claimed)
-      if has_marker "${role}"; then ENV_ACTION[${role}]=create; return; fi ;;
+      if [[ "${marker}" == "match" ]]; then ENV_ACTION[${role}]=create; return; fi ;;
     env)
-      if has_marker "${role}"; then ENV_ACTION[${role}]=own; return; fi
-      if [[ "${role}" == "retarget" ]] && stack_matches retarget 1 >/dev/null 2>&1; then
-        ENV_ACTION[${role}]=reuse; return
+      if [[ "${marker}" == "match" ]]; then ENV_ACTION[${role}]=own; return; fi
+      if [[ "${role}" == "retarget" ]]; then
+        if reasons="$(stack_matches retarget 1 2>&1)"; then
+          ENV_ACTION[${role}]=reuse; return
+        fi
       fi
-      if [[ "${A3GF_ADOPT_ENVS:-0}" == "1" ]] && stack_matches "${role}"; then
-        ENV_ACTION[${role}]=adopt; return
+      if [[ "${A3GF_ADOPT_ENVS:-0}" == "1" ]]; then
+        local adopt_reason
+        if adopt_reason="$(stack_matches "${role}" 2>&1)"; then
+          ENV_ACTION[${role}]=adopt; return
+        fi
+        reasons="${reasons:+${reasons}$'\n'}${adopt_reason}"
       fi ;;
   esac
   echo "Conda environment '$2' (${ENV_PREFIX[${role}]}) exists but was not created by this installer for ${role}." >&2
+  [[ -z "${reasons}" ]] || printf 'Check result: %s\n' "${reasons}" >&2
   echo "Remove it, choose another name with $4, or set A3GF_ADOPT_ENVS=1 if it already" >&2
   echo "has the Python (and PyTorch) version this installer uses for ${role}." >&2
   exit 2
@@ -301,14 +435,19 @@ claim_env() {
       "${CONDA_BIN}" create -p "${prefix}" -y --override-channels \
         -c conda-forge "python=${ENV_PYTHON[${role}]}" pip
       ;;
-    adopt) marker_value "${role}" > "${prefix}/${ENV_MARKER}" ;;
+    adopt)
+      # noclobber plus the checks keep the write from following a symlink
+      # or overwriting a marker that appeared since the preflight.
+      if [[ -e "${prefix}/${ENV_MARKER}" ]] || [[ -L "${prefix}/${ENV_MARKER}" ]] || \
+         ! ( set -C; marker_value "${role}" > "${prefix}/${ENV_MARKER}" ); then
+        echo "Could not write a new marker ${prefix}/${ENV_MARKER}; nothing was changed there." >&2
+        exit 2
+      fi ;;
   esac
 }
 
-# Validate every target before the first change to anything.
-ROLES=(puppeteer)
-[[ "${INSTALL_MOMASK}" -eq 1 ]] && ROLES+=(momask)
-[[ "${INSTALL_RETARGET}" -eq 1 ]] && ROLES+=(retarget)
+# Validate every target before the first change to anything (ROLES is set
+# with the name checks at the top).
 preflight_env puppeteer "${PUPPETEER_ENV}" "${PYTHON_VERSION}" A3GF_PUPPETEER_ENV
 if [[ "${INSTALL_MOMASK}" -eq 1 ]]; then
   preflight_env momask "${MOMASK_ENV}" "${MOMASK_PYTHON_VERSION}" A3GF_MOMASK_ENV
@@ -454,24 +593,32 @@ if [[ "${INSTALL_MOMASK}" -eq 1 ]]; then
     "torchaudio==${TORCHAUDIO_VERSION}+${CUDA_TAG}"
   momask_pip "setuptools==69.5.1" "wheel==0.43.0"
   # Same list as install.sh except chumpy, which no MoMask module imports.
+  # regex and packaging are CLIP requirements, installed here because CLIP
+  # itself may be installed with --no-deps below.
   momask_pip \
     "numpy==1.23.5" "einops==0.6.1" "ffmpy==0.3.1" "ftfy==6.1.1" \
     "gdown==6.5.2" "Pillow>=9.2,<11" "PyYAML>=6" scipy scikit-learn \
     scikit-image "matplotlib>=3.6,<3.8" tqdm trimesh \
     "vector-quantize-pytorch==1.6.30" smplx huggingface_hub \
-    "requests>=2.32,<3" "urllib3>=2.2,<3" "certifi>=2024"
+    "requests>=2.32,<3" "urllib3>=2.2,<3" "certifi>=2024" regex packaging
   # CLIP always reports version 1.0, so pip would keep whatever CLIP is
-  # already installed. Compare the commit pip recorded instead.
+  # already installed. Compare the commit pip recorded instead; an unreadable
+  # record counts as unknown provenance and is replaced.
   clip_commit() {
     env_run momask python -c '
 import json
 from importlib import metadata
 try:
-    record = json.loads(metadata.distribution("clip").read_text("direct_url.json") or "{}")
+    distribution = metadata.distribution("clip")
 except metadata.PackageNotFoundError:
     print("missing")
 else:
-    print(record.get("vcs_info", {}).get("commit_id") or "unknown")
+    try:
+        record = json.loads(distribution.read_text("direct_url.json") or "{}")
+        commit = record["vcs_info"]["commit_id"] if isinstance(record, dict) else None
+    except (OSError, UnicodeDecodeError, ValueError, KeyError, TypeError):
+        commit = None
+    print(commit if isinstance(commit, str) and commit else "unknown")
 '
   }
   CLIP_REQUIREMENT="clip @ git+https://github.com/openai/CLIP.git@${CLIP_REF}"
@@ -485,19 +632,16 @@ else:
     echo "CLIP is not installed at the pinned commit ${CLIP_REF}." >&2
     exit 1
   }
-fi
-
-# --- Weights ----------------------------------------------------------------
-if [[ "${DOWNLOAD_WEIGHTS}" -eq 1 ]]; then
-  env_run puppeteer python "${SCRIPT_DIR}/download_weights.py" --skip-momask
-  if [[ "${INSTALL_MOMASK}" -eq 1 ]]; then
-    env_run momask python "${SCRIPT_DIR}/download_weights.py" --skip-puppeteer
-  fi
+  env_run momask python -c 'import clip' || {
+    echo "CLIP ${CLIP_REF} is installed but cannot be imported." >&2
+    exit 1
+  }
 fi
 
 # --- GPU checks -------------------------------------------------------------
-# Fail here, not at the first rig, if the GPU cannot run what was built. Each
-# check calls into the compiled extension and reads the result back.
+# Fail here, before the weights download, if the GPU cannot run what was
+# built. Each check calls into the compiled extension and reads the result
+# back; neither check needs weights.
 if ! A3GF_CHECK_PYTORCH3D="${BUILD_PYTORCH3D}" \
   env_run puppeteer python -c '
 import os
@@ -522,9 +666,10 @@ if os.environ["A3GF_CHECK_PYTORCH3D"] == "1":
     assert nearest == [1, 0, 1], nearest
     print("pytorch3d ran on the GPU")
 '; then
-  rm -f "${ENV_PREFIX[puppeteer]}/.a3gf_build_flash_attn" \
-    "${ENV_PREFIX[puppeteer]}/.a3gf_build_pytorch3d"
-  echo "The Puppeteer GPU check failed. flash-attn and pytorch3d will be rebuilt on the next run." >&2
+  rm -f "${ENV_PREFIX[puppeteer]}/.a3gf_build_flash_attn"
+  # Leave a pytorch3d build from an earlier run alone when this run skipped it.
+  [[ "${BUILD_PYTORCH3D}" -ne 1 ]] || rm -f "${ENV_PREFIX[puppeteer]}/.a3gf_build_pytorch3d"
+  echo "The Puppeteer GPU check failed. The extensions built by this run will be rebuilt on the next run." >&2
   exit 1
 fi
 
@@ -539,6 +684,14 @@ with torch.no_grad():
 assert bool(torch.isfinite(out).all().item()), "transformer returned non-finite values"
 print("MoMask environment: torch", torch.__version__, "ran a transformer layer on the GPU")
 '
+fi
+
+# --- Weights ----------------------------------------------------------------
+if [[ "${DOWNLOAD_WEIGHTS}" -eq 1 ]]; then
+  env_run puppeteer python "${SCRIPT_DIR}/download_weights.py" --skip-momask
+  if [[ "${INSTALL_MOMASK}" -eq 1 ]]; then
+    env_run momask python "${SCRIPT_DIR}/download_weights.py" --skip-puppeteer
+  fi
 fi
 
 # --- Summary ----------------------------------------------------------------
