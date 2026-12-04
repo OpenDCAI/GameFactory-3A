@@ -17,6 +17,12 @@ Five steps. If the result is not right, edit the `config` and run again; do not 
 
 Missing required parameters and unknown fields raise an error; optional parameters fall back to defaults. Example configs are in `<repo_path>/test/vibe_motion_examples/*.json` (`male02_landing.json` is a complete humanoid).
 
+## Reuse an existing motion clip
+
+For an existing BVH or FBX clip, run `GenMotionOperator` with a Blender `bpy` Python runtime and `task_type="retarget"`. Pass `source_motion_path`, `target_mesh_path`, and the matching `target_rig_path` (`rig.txt` with skin weights).
+
+The operator derives the bone mapping by default. Replay the exported FBX on the target character and check limb motion, left/right correspondence, and foot contact.
+
 ## Operators
 
 Pick one operator per part. `category` is one of `head`, `trunk`, `upper_limb`, `lower_limb`, `tail`. A time can be a number (a fraction of the duration by default), an event name, `phase.start` / `phase.end`, or `"1.25s"`, optionally with an offset such as `"jump.end-0.1s"`.
@@ -61,4 +67,14 @@ Notes on making the motion look physically right.
 4. For actions with recoil, such as firing, add the recoil shake.
 5. For long limbs that spiral upward, design the motion path first so the flow line is smooth.
 
-If the result is unsatisfactory, the old skill is still available at `<repo_path>/agent_skills/asset_qa/motion/SKILL_old.md`.
+## External dependencies
+
+When a task needs an external model, clone its repository from `operators/gen_motion/repo_links.txt` into the Git-ignored `third_party/` directory and write the adapter needed for that task.
+
+- **Puppeteer** — Automatic rigging from a character mesh.
+  1. Convert the mesh to `mesh.obj`. Run Puppeteer's `skeleton/demo.py` on that OBJ and save the predicted joint positions and hierarchy as `skeleton.txt`.
+  2. Pass the skeleton and the same OBJ to `skinning/main.py`. Save its skeleton and per-vertex skin weights as `rig.txt`. Keep `mesh.obj` with it because the weights refer to that OBJ's vertex indices.
+- **MoMask** — Human motion generation from a text prompt.
+  1. Run MoMask's `gen_t2m.py` with `--text_prompt` and an optional `--motion_length` in frames (20 fps, `0` lets MoMask estimate the length).
+  2. Save the foot-IK BVH as `motion.bvh` when available, otherwise use the raw BVH. For in-place motion, remove horizontal root translation. Keep the joint positions (`joints.npy`) or preview (`preview.mp4`) if needed and available.
+- **CLIP** — MoMask uses CLIP when it needs to encode a text prompt.
