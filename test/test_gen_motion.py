@@ -465,6 +465,386 @@ class TestMotionModelContracts(unittest.TestCase):
             self.assertEqual(result["joint_count"], 1)
             self.assertEqual(result["skin_vertex_count"], 1)
 
+    def test_puppeteer_weights_only_failure_explains_the_opt_in(self):
+        from models.gen_motion import PuppeteerModel
+
+        model = PuppeteerModel("unused", python_bin=sys.executable)
+        rejected = "_pickle.UnpicklingError: Weights only load failed. ..."
+        trust = {"A3GF_PUPPETEER_TRUST_CHECKPOINTS": "1"}
+        trust_hint = ("A3GF_PUPPETEER_TRUST_CHECKPOINTS=1",)
+        safe_hint = (
+            "TORCH_FORCE_WEIGHTS_ONLY_LOAD is set",
+            "unset TORCH_FORCE_WEIGHTS_ONLY_LOAD",
+            "docs/blackwell-port.md",
+            "export A3GF_PUPPETEER_TRUST_CHECKPOINTS=1",
+        )
+        cases = (
+            # (child return code, child stderr, caller environment,
+            #  TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD in the child, texts in the error)
+            (1, rejected, {}, None, trust_hint),
+            (1, "RuntimeError: CUDA out of memory", {}, None, None),
+            (0, "", trust, "1", None),
+            (
+                1,
+                rejected,
+                {"A3GF_PUPPETEER_TRUST_CHECKPOINTS": "0"},
+                None,
+                trust_hint,
+            ),
+            # Already unrestricted: the trust flag could not help.
+            (1, rejected, trust, "1", None),
+            (1, rejected, {"TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD": "1"}, "1", None),
+            # An explicit safe policy wins and is named as the cause.
+            (
+                1,
+                rejected,
+                {**trust, "TORCH_FORCE_WEIGHTS_ONLY_LOAD": "1"},
+                None,
+                safe_hint,
+            ),
+            (1, rejected, {"TORCH_FORCE_WEIGHTS_ONLY_LOAD": "1"}, None, safe_hint),
+            # Both inherited: the safe one wins, the other is not passed on
+            # (PyTorch refuses to start with both truthy).
+            (
+                1,
+                rejected,
+                {
+                    "TORCH_FORCE_WEIGHTS_ONLY_LOAD": "1",
+                    "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD": "1",
+                },
+                None,
+                safe_hint,
+            ),
+            (
+                1,
+                rejected,
+                {
+                    **trust,
+                    "TORCH_FORCE_WEIGHTS_ONLY_LOAD": "true",
+                    "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD": "yes",
+                },
+                None,
+                safe_hint,
+            ),
+        )
+        for returncode, stderr, caller_env, child_value, expected in cases:
+            with self.subTest(stderr=stderr, caller_env=caller_env):
+                captured = {}
+
+                def fake_run(command, **kwargs):
+                    captured.update(kwargs["env"])
+                    return subprocess.CompletedProcess(
+                        command, returncode, "", stderr
+                    )
+
+                clean = {
+                    key: value
+                    for key, value in os.environ.items()
+                    if not key.startswith(("TORCH_FORCE_", "A3GF_PUPPETEER_TRUST"))
+                }
+                message = ""
+                with mock.patch.dict(
+                    os.environ, {**clean, **caller_env}, clear=True
+                ), mock.patch(
+                    "models.gen_motion.puppeteer_model.subprocess.run",
+                    side_effect=fake_run,
+                ):
+                    if returncode == 0:
+                        model._run(["python"], cwd=_REPO_ROOT, stage="skeleton")
+                    else:
+                        with self.assertRaises(RuntimeError) as raised:
+                            model._run(
+                                ["python"], cwd=_REPO_ROOT, stage="skeleton"
+                            )
+                        message = str(raised.exception)
+                # The wrapper never opts in by itself.
+                self.assertEqual(
+                    captured.get("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"),
+                    child_value,
+                )
+                # The safe policy is always passed on unchanged.
+                self.assertEqual(
+                    captured.get("TORCH_FORCE_WEIGHTS_ONLY_LOAD"),
+                    caller_env.get("TORCH_FORCE_WEIGHTS_ONLY_LOAD"),
+                )
+                if expected is None:
+                    self.assertNotIn("Hint:", message)
+                else:
+                    for text in expected:
+                        self.assertIn(text, message)
+
+    # -- MoMask weights archive (scripts/asset_env_setup/gen_motion) --------
+
+    _MOMASK_MEMBER = "length_estimator/model/finest.tar"
+    _MOMASK_SIBLING = "rvq_nq6_dc512_nc512_noshare_qdp0.2/model/net_best_fid.tar"
+    _MOMASK_DIR = "empty_dir"
+
+    @staticmethod
+    def _build_momask_archive(path, payload=b"weights", extra=None):
+        import hashlib
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(path, "w") as bundle:
+            bundle.writestr(TestMotionModelContracts._MOMASK_MEMBER, payload)
+            bundle.writestr(TestMotionModelContracts._MOMASK_SIBLING, b"sibling")
+            bundle.writestr(TestMotionModelContracts._MOMASK_DIR + "/", b"")
+            for name, content in (extra or {}).items():
+                bundle.writestr(name, content)
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def _momask_layout(self, *, build=True):
+        """Load download_weights.py and lay out a private temp tree."""
+        import importlib.util
+        from types import SimpleNamespace
+
+        spec = importlib.util.spec_from_file_location(
+            "aaagf_download_weights",
+            _REPO_ROOT / "scripts/asset_env_setup/gen_motion/download_weights.py",
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        tmp = Path(tempfile.mkdtemp(prefix="aaagf_momask_zip_"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        source = tmp / "momask-codes"
+        cache = tmp / "cache"
+        archive = cache / "momask_humanml3d_models.zip"
+        destination = source / "checkpoints/t2m"
+        return SimpleNamespace(
+            module=module,
+            tmp=tmp,
+            source=source,
+            cache=cache,
+            archive=archive,
+            destination=destination,
+            target=destination / self._MOMASK_MEMBER,
+            sibling=destination / self._MOMASK_SIBLING,
+            digest=self._build_momask_archive(archive) if build else None,
+        )
+
+    def _momask_patches(self, layout, digest=None, download=None):
+        """Replace gdown (no network) and the pinned digest for one call."""
+        import contextlib
+
+        def no_download(**_kwargs):
+            raise AssertionError("a cached archive must not be downloaded")
+
+        stack = contextlib.ExitStack()
+        stack.enter_context(
+            mock.patch.dict(
+                sys.modules, {"gdown": mock.Mock(download=download or no_download)}
+            )
+        )
+        stack.enter_context(
+            mock.patch.object(
+                layout.module, "MOMASK_SHA256", digest or layout.digest
+            )
+        )
+        return stack
+
+    def _momask_install(self, layout):
+        with self._momask_patches(layout):
+            layout.module._download_momask(layout.source, layout.cache)
+        # A known old timestamp makes "left alone" independent of clock
+        # resolution.
+        for path in (layout.target, layout.sibling):
+            os.utime(path, ns=(1_000_000_000, 1_000_000_000))
+
+    def test_momask_cached_archive_with_another_digest_is_refused(self):
+        layout = self._momask_layout()
+        with self._momask_patches(layout, digest="0" * 64):
+            with self.assertRaisesRegex(RuntimeError, "SHA-256"):
+                layout.module._download_momask(layout.source, layout.cache)
+        self.assertFalse(layout.destination.exists())
+
+    def test_momask_extraction_is_a_no_op_when_everything_matches(self):
+        layout = self._momask_layout()
+        self._momask_install(layout)
+        self.assertEqual(layout.target.read_bytes(), b"weights")
+        self.assertEqual(layout.sibling.read_bytes(), b"sibling")
+        self.assertTrue((layout.destination / self._MOMASK_DIR).is_dir())
+        self.assertFalse(
+            layout.module._verified_extract(
+                layout.archive, layout.destination, layout.digest
+            )
+        )
+        for path in (layout.target, layout.sibling):
+            self.assertEqual(path.stat().st_mtime_ns, 1_000_000_000)
+
+    def test_momask_changed_file_is_restored_and_siblings_are_left_alone(self):
+        layout = self._momask_layout()
+        self._momask_install(layout)
+        layout.target.write_bytes(b"changed")
+        self.assertTrue(
+            layout.module._verified_extract(
+                layout.archive, layout.destination, layout.digest
+            )
+        )
+        self.assertEqual(layout.target.read_bytes(), b"weights")
+        self.assertEqual(layout.sibling.stat().st_mtime_ns, 1_000_000_000)
+
+    def test_momask_removed_empty_directory_alone_is_recreated(self):
+        layout = self._momask_layout()
+        self._momask_install(layout)
+        (layout.destination / self._MOMASK_DIR).rmdir()
+        self.assertTrue(
+            layout.module._verified_extract(
+                layout.archive, layout.destination, layout.digest
+            )
+        )
+        self.assertTrue((layout.destination / self._MOMASK_DIR).is_dir())
+        for path in (layout.target, layout.sibling):
+            self.assertEqual(path.stat().st_mtime_ns, 1_000_000_000)
+
+    def test_momask_type_conflicts_are_refused_before_anything_is_replaced(self):
+        import re
+
+        def directory_for_file(layout):
+            layout.sibling.unlink()
+            layout.sibling.mkdir()
+            return layout.sibling
+
+        def file_for_directory(layout):
+            shutil.rmtree(layout.sibling.parent)
+            layout.sibling.parent.write_bytes(b"in the way")
+            return layout.sibling.parent
+
+        for conflict in (directory_for_file, file_for_directory):
+            with self.subTest(conflict=conflict.__name__):
+                layout = self._momask_layout()
+                self._momask_install(layout)
+                # The archive lists this member first; it must not be
+                # replaced although the conflict sits on a later member.
+                layout.target.write_bytes(b"changed")
+                blocked = conflict(layout)
+                with self.assertRaisesRegex(
+                    RuntimeError, re.escape(str(blocked))
+                ):
+                    layout.module._verified_extract(
+                        layout.archive, layout.destination, layout.digest
+                    )
+                self.assertEqual(layout.target.read_bytes(), b"changed")
+                self.assertEqual(
+                    list(layout.destination.glob(".a3gf_staging_*")), []
+                )
+
+    def test_momask_staging_lives_inside_destination_and_is_removed(self):
+        layout = self._momask_layout()
+        replaced = []
+        real_replace = os.replace
+
+        def recording_replace(src, dst):
+            replaced.append(Path(src))
+            return real_replace(src, dst)
+
+        with self._momask_patches(layout), mock.patch.object(
+            layout.module.os, "replace", side_effect=recording_replace
+        ):
+            layout.module._download_momask(layout.source, layout.cache)
+        self.assertEqual(len(replaced), 2)
+        for staged in replaced:
+            self.assertEqual(staged.parent.parent, layout.destination)
+            self.assertTrue(staged.parent.name.startswith(".a3gf_staging_"))
+        for folder in (layout.destination, layout.destination.parent):
+            self.assertEqual(list(folder.glob(".a3gf_staging_*")), [])
+
+    def test_momask_archive_cannot_use_the_staging_name(self):
+        layout = self._momask_layout(build=False)
+        layout.digest = self._build_momask_archive(
+            layout.archive, extra={".a3gf_staging_x/file": b"x"}
+        )
+        with self._momask_patches(layout):
+            with self.assertRaisesRegex(RuntimeError, "Reserved path"):
+                layout.module._download_momask(layout.source, layout.cache)
+        self.assertFalse((layout.destination / ".a3gf_staging_x").exists())
+
+    def test_momask_download_with_another_digest_is_not_kept(self):
+        layout = self._momask_layout(build=False)
+        digest = self._build_momask_archive(layout.tmp / "expected.zip")
+
+        def wrong_download(output, **_kwargs):
+            self._build_momask_archive(Path(output), b"something else")
+            return output
+
+        with self._momask_patches(layout, digest=digest, download=wrong_download):
+            with self.assertRaisesRegex(RuntimeError, "not kept"):
+                layout.module._download_momask(layout.source, layout.cache)
+        self.assertEqual(list(layout.cache.iterdir()), [])
+
+    def test_momask_download_that_is_not_a_zip_is_not_kept(self):
+        layout = self._momask_layout(build=False)
+        digest = self._build_momask_archive(layout.tmp / "expected.zip")
+
+        def html_download(output, **_kwargs):
+            Path(output).write_bytes(b"<html>Quota exceeded</html>")
+            return output
+
+        with self._momask_patches(layout, digest=digest, download=html_download):
+            with self.assertRaisesRegex(RuntimeError, "not a valid ZIP"):
+                layout.module._download_momask(layout.source, layout.cache)
+        # gdown returns an existing output at once under resume=True, so a
+        # kept file would make every retry fail the same way.
+        self.assertEqual(list(layout.cache.iterdir()), [])
+
+        # A failed transfer (no path returned) keeps gdown's own partial
+        # data for the next resume.
+        def failed_download(output, **_kwargs):
+            Path(output + "abc123.part").write_bytes(b"first half")
+            return None
+
+        with self._momask_patches(
+            layout, digest=digest, download=failed_download
+        ):
+            with self.assertRaisesRegex(RuntimeError, "not a valid ZIP"):
+                layout.module._download_momask(layout.source, layout.cache)
+        self.assertEqual(
+            [path.name for path in layout.cache.iterdir()],
+            ["momask_humanml3d_models.zip.partialabc123.part"],
+        )
+
+    def test_momask_symlink_inside_destination_is_refused(self):
+        layout = self._momask_layout()
+        self._momask_install(layout)
+        outside = layout.tmp / "outside.tar"
+        outside.write_bytes(b"weights")
+        layout.target.unlink()
+        try:
+            layout.target.symlink_to(outside)
+        except OSError:
+            self.skipTest("symbolic links are not available here")
+        with self._momask_patches(layout):
+            with self.assertRaisesRegex(RuntimeError, "symbolic link"):
+                layout.module._download_momask(layout.source, layout.cache)
+        self.assertEqual(outside.read_bytes(), b"weights")
+        self.assertTrue(layout.target.is_symlink())
+
+    def test_momask_symlinked_destination_is_accepted(self):
+        layout = self._momask_layout()
+        elsewhere = layout.tmp / "other_disk" / "t2m"
+        elsewhere.mkdir(parents=True)
+        layout.destination.parent.mkdir(parents=True)
+        try:
+            layout.destination.symlink_to(elsewhere, target_is_directory=True)
+        except OSError:
+            self.skipTest("symbolic links are not available here")
+        # The folder holding the link need not be writable: staging happens
+        # inside the destination, next to the files it replaces.
+        checkpoints = layout.destination.parent
+        if os.name == "posix" and os.geteuid() != 0:
+            checkpoints.chmod(0o555)
+            self.addCleanup(checkpoints.chmod, 0o755)
+        with self._momask_patches(layout):
+            layout.module._download_momask(layout.source, layout.cache)
+        self.assertTrue(layout.destination.is_symlink())
+        self.assertEqual(
+            (elsewhere / self._MOMASK_MEMBER).read_bytes(), b"weights"
+        )
+        self.assertEqual(list(elsewhere.glob(".a3gf_staging_*")), [])
+        self.assertFalse(
+            layout.module._verified_extract(
+                layout.archive, layout.destination, layout.digest
+            )
+        )
+
     def test_momask_forwards_generation_parameters_and_cleans_output(self):
         import numpy as np
 
@@ -520,8 +900,9 @@ class TestMotionModelContracts(unittest.TestCase):
 
             captured = {}
 
-            def fake_subprocess(command, **_kwargs):
+            def fake_subprocess(command, **kwargs):
                 captured["command"] = command
+                captured["env"] = kwargs["env"]
                 ext = command[command.index("--ext") + 1]
                 animation = root / "generation" / ext / "animations" / "0"
                 joints = root / "generation" / ext / "joints" / "0"
@@ -558,6 +939,12 @@ class TestMotionModelContracts(unittest.TestCase):
             with mock.patch(
                 "models.gen_motion.momask_model.subprocess.run",
                 side_effect=fake_subprocess,
+            ), mock.patch.dict(
+                os.environ,
+                {
+                    "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD": "1",
+                    "A3GF_PUPPETEER_TRUST_CHECKPOINTS": "1",
+                },
             ):
                 result = model.infer(
                     "Walk and wave.",
@@ -567,6 +954,11 @@ class TestMotionModelContracts(unittest.TestCase):
                     time_steps=12,
                     in_place=True,
                 )
+            # An opt-out meant for Puppeteer must not reach MoMask, whose
+            # checkpoints load under PyTorch's default weights-only check.
+            self.assertNotIn(
+                "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", captured["env"]
+            )
             command = captured["command"]
             expected = {
                 "--seed": "31",

@@ -109,7 +109,8 @@ class PuppeteerModel:
             raise RuntimeError(
                 "Puppeteer runtime is incomplete.\n  - "
                 + "\n  - ".join(missing)
-                + "\nRun scripts/asset_env_setup/gen_motion/install.sh first."
+                + "\nRun scripts/asset_env_setup/gen_motion/install.sh "
+                "(or install_cu128.sh on RTX 50 series GPUs) first."
             )
         self.model_path = str(root)
         self.python_bin = str(python_bin)
@@ -311,6 +312,13 @@ class PuppeteerModel:
         env = _subprocess_env(self.python_bin)
         env["CUDA_VISIBLE_DEVICES"] = str(self.gpu)
         env.setdefault("PYTHONHASHSEED", "0")
+        force_safe = _flag(env.get("TORCH_FORCE_WEIGHTS_ONLY_LOAD"))
+        if force_safe:
+            # The safe policy wins; PyTorch rejects both variables together.
+            env.pop("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", None)
+        elif os.environ.get(TRUST_CHECKPOINTS_ENV) == "1":
+            env["TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"] = "1"
+        unrestricted = _flag(env.get("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"))
         proc = subprocess.run(
             command,
             cwd=str(cwd),
@@ -328,7 +336,60 @@ class PuppeteerModel:
             f"Return code: {proc.returncode}\n"
             f"stdout tail:\n{(proc.stdout or '')[-2500:]}\n"
             f"stderr tail:\n{(proc.stderr or '')[-2500:]}"
+            + _weights_only_hint(
+                proc.stderr or "",
+                force_safe=force_safe,
+                unrestricted=unrestricted,
+            )
         )
+
+
+#: PyTorch >= 2.6 loads checkpoints with ``weights_only=True`` by default. The
+#: official Puppeteer, Michelangelo and PartField checkpoints contain pickled
+#: objects (argparse.Namespace, a numpy scalar, yacs CfgNode) that this mode
+#: rejects. Unrestricted loading runs code from the checkpoint file, so the
+#: wrapper never enables it on its own. Setting this variable to ``1`` is the
+#: user's statement that the Puppeteer checkpoints are trusted; it affects the
+#: Puppeteer subprocesses only.
+#:
+#: Precedence: a truthy TORCH_FORCE_WEIGHTS_ONLY_LOAD always wins; the trust
+#: flag is then ignored and an inherited TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD is
+#: not passed to the subprocesses. Otherwise this flag, or an inherited
+#: TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD, turns unrestricted loading on.
+TRUST_CHECKPOINTS_ENV = "A3GF_PUPPETEER_TRUST_CHECKPOINTS"
+_WEIGHTS_ONLY_MARKER = "Weights only load failed"
+
+
+def _flag(value: str | None) -> bool:
+    """Truthiness as PyTorch reads its TORCH_FORCE_* variables."""
+    return value in ("1", "y", "yes", "true")
+
+
+def _weights_only_hint(
+    stderr: str, *, force_safe: bool = False, unrestricted: bool = False
+) -> str:
+    if _WEIGHTS_ONLY_MARKER not in stderr or unrestricted:
+        # Not a rejected checkpoint, or the check was already off: the trust
+        # flag would change nothing.
+        return ""
+    if force_safe:
+        return (
+            "\nHint: TORCH_FORCE_WEIGHTS_ONLY_LOAD is set, so PyTorch keeps "
+            "refusing the pickled objects stored in the Puppeteer "
+            f"checkpoints and {TRUST_CHECKPOINTS_ENV} is ignored. To load "
+            "checkpoints you trust, unset TORCH_FORCE_WEIGHTS_ONLY_LOAD, "
+            "compare the checkpoint SHA-256 values with "
+            f"docs/blackwell-port.md, then export {TRUST_CHECKPOINTS_ENV}=1 "
+            "and run again. This lets torch.load execute code contained in "
+            "those files."
+        )
+    return (
+        "\nHint: PyTorch >= 2.6 refuses the pickled objects stored in the "
+        "Puppeteer checkpoints. If the checkpoints come from a source you "
+        "trust (compare their SHA-256 with docs/blackwell-port.md), export "
+        f"{TRUST_CHECKPOINTS_ENV}=1 and run again. This lets torch.load "
+        "execute code contained in those files."
+    )
 
 
 def _subprocess_env(python_bin: str) -> dict[str, str]:

@@ -121,7 +121,8 @@ class MoMaskModel:
             raise RuntimeError(
                 "MoMask runtime is incomplete.\n  - "
                 + "\n  - ".join(missing)
-                + "\nRun scripts/asset_env_setup/gen_motion/install.sh first."
+                + "\nRun scripts/asset_env_setup/gen_motion/install.sh "
+                "(or install_cu128.sh on RTX 50 series GPUs) first."
             )
         self.model_path = str(root)
         self.python_bin = str(python_bin)
@@ -318,6 +319,9 @@ def _first(paths: Any) -> Path | None:
 
 def _subprocess_env(python_bin: str) -> dict[str, str]:
     env = os.environ.copy()
+    # The MoMask checkpoints load under PyTorch's default weights-only check.
+    # Do not let an opt-out meant for another model reach this subprocess.
+    env.pop("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", None)
     prefix = Path(python_bin).expanduser().resolve().parent.parent
     env["PATH"] = str(prefix / "bin") + os.pathsep + env.get("PATH", "")
     lib = prefix / "lib"

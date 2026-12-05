@@ -54,6 +54,47 @@ command -v git >/dev/null 2>&1 || {
   exit 2
 }
 
+# install_cu128.sh marks the PyTorch 2.11 environments it builds (file
+# .a3gf_install_cu128). Installing the cu118 stack over one of them would
+# break it, so every <envs_dir>/<name> conda could use is checked before
+# anything is written. Both installers build the same retarget runtime, so a
+# retarget marker is accepted for the retarget target.
+refuse_cu128_env() {
+  local name="$1" allow_retarget="$2" conda_python found
+  conda_python="$("${CONDA_BIN}" info --base 2>/dev/null)/bin/python" || conda_python=""
+  found="$("${CONDA_BIN}" info --json 2>/dev/null | \
+    A3GF_ENV_NAME="${name}" A3GF_ALLOW_RETARGET="${allow_retarget}" \
+    "${conda_python:-false}" -c '
+import json, os, sys
+
+name = os.environ["A3GF_ENV_NAME"]
+directories = json.load(sys.stdin)["envs_dirs"]
+if not isinstance(directories, list):
+    raise ValueError("envs_dirs is not a list")
+for directory in directories:
+    marker = os.path.join(os.path.expanduser(directory), name, ".a3gf_install_cu128")
+    if not os.path.lexists(marker):
+        continue
+    if os.environ["A3GF_ALLOW_RETARGET"] == "1" and not os.path.islink(marker) and os.path.isfile(marker):
+        with open(marker, encoding="utf-8", errors="replace") as handle:
+            if handle.read().startswith("retarget "):
+                continue
+    print(os.path.dirname(marker))
+')" || {
+    echo "Could not read conda's envs_dirs from '${CONDA_BIN} info --json' with conda's" >&2
+    echo "base interpreter, so the install_cu128.sh check for '${name}' cannot run. Nothing was changed." >&2
+    exit 2
+  }
+  if [[ -n "${found}" ]]; then
+    echo "Conda environment '${name}' (${found//$'\n'/, }) was built by install_cu128.sh (PyTorch 2.11 / CUDA 12.8)." >&2
+    echo "Remove it first if you want the cu118 runtime under this name." >&2
+    exit 2
+  fi
+}
+refuse_cu128_env "${PUPPETEER_ENV}" 0
+refuse_cu128_env "${MOMASK_ENV}" 0
+refuse_cu128_env "${RETARGET_ENV}" 1
+
 export A3GF_RUNTIME_ROOT="${RUNTIME_ROOT}"
 export A3GF_CACHE_ROOT="${CACHE_ROOT}"
 export HF_HOME="${CACHE_ROOT}/huggingface"
@@ -116,7 +157,7 @@ ensure_env "${RETARGET_ENV}" 3.11
   "python=3.10" pip ffmpeg "numpy=1.23.5"
 "${CONDA_BIN}" install -n "${RETARGET_ENV}" -y -c conda-forge \
   "python=3.11" pip xorg-libsm xorg-libxext xorg-libxrender xorg-libxi \
-  libxkbcommon.so.0
+  libxkbcommon
 
 pip_install "${PUPPETEER_ENV}" \
   torch==2.1.1 torchvision==0.16.1 torchaudio==2.1.1 \
@@ -141,7 +182,7 @@ pip_install "${MOMASK_ENV}" "setuptools==69.5.1" "wheel==0.43.0"
 pip_install "${MOMASK_ENV}" "chumpy==0.70" --no-build-isolation
 pip_install "${MOMASK_ENV}" \
   "numpy==1.23.5" "einops==0.6.1" "ffmpy==0.3.1" "ftfy==6.1.1" \
-  "gdown==4.7.1" "Pillow>=9.2,<11" "PyYAML>=6" scipy scikit-learn \
+  "gdown==6.5.2" "Pillow>=9.2,<11" "PyYAML>=6" scipy scikit-learn \
   scikit-image "matplotlib>=3.6,<3.8" tqdm trimesh \
   "vector-quantize-pytorch==1.6.30" smplx huggingface_hub \
   "requests>=2.32,<3" "urllib3>=2.2,<3" "certifi>=2024"
