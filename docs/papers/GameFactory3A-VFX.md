@@ -90,6 +90,10 @@ The benchmark, the schema and the trees are in the **[Inverse-VFX dataset](https
 
 The executors and the benchmark stage are not part of this release yet. Textures, meshes and effect packs obtained from third parties are used only for rendering and are not redistributed.
 
+## Related code in this repository
+
+For adding VFX to games, this repository provides a [VFX skill](../../agent_skills/engine_context/create-vfx-effects/SKILL.md) and interfaces for [Unreal Engine](../../engine_adapters/ue5/vfx/vfx_functions.py) and [Unity](../../engine_adapters/unity3d/vfx/Runtime/A3Game_VFX.cs). These are separate from the paper's effect-tree executors.
+
 ## Getting started
 
 1. Download the dataset:
@@ -119,14 +123,11 @@ Each VFX-Bench prompt has a frozen checklist of about twelve atomic items. A sys
 ## Citation
 
 ```bibtex
-@misc{yu2026inversevfx,
-  title         = {3AGameFactory-VFX: Recovering Executable Effect Trees from Text and Video},
-  author        = {Yu, Dongge and Wang, Yuran and Zeng, Bohan and Zhu, Kaixin and Zhang, Sheng and Yang, Yifan and Liu, Zhou and Hua, Daili and Dai, Yifan and Li, Bozhou and Wu, Zihao and Tong, Chengzhuo and Zeng, Kai and An, Ruichuan and Chen, Xinlong and Shi, Yang and Ding, Yue and Ji, Yiyan and Chang, Heng and Zhang, Yuanxing and Zhang, Wentao},
-  year          = {2026},
-  eprint        = {2612.03822},
-  archivePrefix = {arXiv},
-  primaryClass  = {cs.CV},
-  url           = {https://arxiv.org/abs/2612.03822}
+@article{yu2026inversevfx,
+  title   = {3AGameFactory-VFX: Recovering Executable Effect Trees from Text and Video},
+  author  = {Yu, Dongge and Wang, Yuran and Zeng, Bohan and Zhu, Kaixin and Zhang, Sheng and Yang, Yifan and Liu, Zhou and Hua, Daili and Dai, Yifan and Li, Bozhou and Wu, Zihao and Tong, Chengzhuo and Zeng, Kai and An, Ruichuan and Chen, Xinlong and Shi, Yang and Ding, Yue and Ji, Yiyan and Chang, Heng and Zhang, Yuanxing and Zhang, Wentao},
+  journal = {arXiv preprint arXiv:2612.03822},
+  year    = {2026}
 }
 ```
 

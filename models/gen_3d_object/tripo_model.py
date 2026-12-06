@@ -105,7 +105,7 @@ class TripoModel:
         poll_interval: Seconds between status polls.
         max_retries: [C9] Extra attempts for retryable HTTP failures.
         cache_dir:  [C8] Response cache and accepted-task recovery directory.
-                    None disables both. See docs/tripo-task-recovery.md.
+                    None disables both. See docs/vibe_recovery/tripo-task-recovery.md.
         output_format: "glb" is produced natively. Any other format needs the
                     conversion endpoint — see `convert_path`.
         convert_path: API path of the format-conversion endpoint. Left as None

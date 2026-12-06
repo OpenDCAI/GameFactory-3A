@@ -79,7 +79,7 @@ or set A3GF_ADOPT_ENVS=1 if its bin/python already has the expected Python
 install.sh refuses the environments created here (except retarget).
 
 The downloaded weights have their own licences; several allow non-commercial
-use only. See docs/blackwell-port.md before using output outside research.
+use only. See docs/vibe_recovery/blackwell-port.md before using output outside research.
 EOF
 }
 
@@ -712,7 +712,7 @@ fi
 cat <<'EOF'
 
 PyTorch >= 2.6 refuses the pickled objects inside the Puppeteer checkpoints.
-After checking their SHA-256 against docs/blackwell-port.md, allow them with:
+After checking their SHA-256 against docs/vibe_recovery/blackwell-port.md, allow them with:
   export A3GF_PUPPETEER_TRUST_CHECKPOINTS=1
 This lets torch.load execute code contained in the Puppeteer checkpoint files.
 It does not apply to MoMask, whose checkpoints load without it.

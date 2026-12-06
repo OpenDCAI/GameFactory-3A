@@ -475,7 +475,7 @@ class TestMotionModelContracts(unittest.TestCase):
         safe_hint = (
             "TORCH_FORCE_WEIGHTS_ONLY_LOAD is set",
             "unset TORCH_FORCE_WEIGHTS_ONLY_LOAD",
-            "docs/blackwell-port.md",
+            "docs/vibe_recovery/blackwell-port.md",
             "export A3GF_PUPPETEER_TRUST_CHECKPOINTS=1",
         )
         cases = (
