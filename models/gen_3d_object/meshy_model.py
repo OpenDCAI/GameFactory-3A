@@ -13,7 +13,7 @@ signatures are identical to `TripoModel`'s and positionally identical to
 
 CONTRACT DEVIATIONS (model_require.md targets local-weight models; the rules that
 replace it live in agent_skills/develop_harness/api_model_require.md):
-  C1  R2.1/R2.2 → R9.1  `model_path` carries a *model version id* ("meshy-6").
+  C1  R2.1/R2.2 → R9.1  `model_path` carries a *model version id* ("latest").
   C2  R2.3      → R9.2  `device` accepted for interface parity and ignored.
   C3  R3.6/R5.5 → R9.3  no @torch.no_grad(); torch is not involved.
   C4  R4.1-R4.3 → R9.4  `unload()` is a no-op that closes the HTTP session.
@@ -39,7 +39,7 @@ Environment:
 
 Usage:
     from models.gen_3d_object.meshy_model import MeshyModel
-    model = MeshyModel(model_path="meshy-6", output_format="fbx")
+    model = MeshyModel(model_path="latest", output_format="fbx")
     path = model.infer_and_save(image, output_path="out/model.fbx", seed=42)
 """
 from __future__ import annotations
@@ -62,14 +62,14 @@ DEFAULT_API_BASE = "https://api.meshy.ai"
 
 #: Short names accepted for `model_path`. Unknown values pass through untouched.
 MODEL_ALIASES: dict[str, str] = {
-    "meshy": "meshy-6",
+    "meshy": "latest",
     "meshy-6-text-to-3d": "meshy-6",
     "meshy-6-image-to-3d": "meshy-6",
     "meshy-5-text-to-3d": "meshy-5",
     "meshy-5-image-to-3d": "meshy-5",
 }
 
-DEFAULT_MODEL = "meshy-6"
+DEFAULT_MODEL = "latest"
 
 DONE_STATES = ("succeeded", "success", "completed")
 FAILED_STATES = ("failed", "canceled", "cancelled", "expired")
@@ -86,7 +86,7 @@ class MeshyModel:
     Cloud image-to-3D / text-to-3D through Meshy.
 
     Args:
-        model_path: [C1] Meshy `ai_model` id ("meshy-6", "meshy-5", "latest"),
+        model_path: [C1] Meshy `ai_model` id ("latest", "meshy-6", ...),
                     or an alias from `MODEL_ALIASES`.
         device:     [C2] Accepted for interface parity, ignored. "cpu" is fine.
         api_key:    Explicit key; defaults to `$MESHY_API_KEY`, read at first call.

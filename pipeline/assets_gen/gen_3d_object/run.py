@@ -76,7 +76,7 @@ DEFAULT_TASKS = paths.collect_jsonl(TASK_KIND)
 BACKENDS: dict[str, tuple[str, str]] = {
     "trellis2": (DEFAULT_CKPT, "TRELLIS2_CKPT"),
     "tripo": ("v3.1-20260211", "TRIPO_MODEL"),
-    "meshy": ("meshy-6", "MESHY_MODEL"),
+    "meshy": ("latest", "MESHY_MODEL"),
 }
 
 

@@ -472,7 +472,7 @@ def _build_model(provider: str, role: str, api_key: str | None):
         from models.gen_3d_object.meshy_model import MeshyModel
 
         return MeshyModel(
-            model_path="meshy-6",
+            model_path="latest",
             device="cpu",
             api_key=api_key,
             cache_dir=str(CACHE_DIR),
