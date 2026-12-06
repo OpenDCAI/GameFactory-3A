@@ -28,7 +28,9 @@ The evaluation workflow supports Godot, Unity, Unreal Engine, and Three.js. Nati
 
 ## Code and benchmark data
 
-The benchmark implementation lives in **[GameFactory-3A-game-bench](https://github.com/YF0224/GameFactory-3A-game-bench)**. This page introduces the report; run the benchmark from that repository.
+GameBench evaluates the workflow supported by this repository, from [whitebox mechanics](../../pipeline/code_gen/gen_mechanic/run.py) and [asset generation](../../pipeline/assets_gen/) to integration via [engine adapters](../../engine_adapters/).
+
+The benchmark implementation lives in **[GameFactory-3A-game-bench](https://github.com/YF0224/GameFactory-3A-game-bench)**. Run the benchmark from that repository.
 
 | Resource | Location |
 | --- | --- |
@@ -52,14 +54,11 @@ For a first run without game generation, follow [Download and evaluate a Stage 1
 ## Citation
 
 ```bibtex
-@misc{yang20263agamefactorygamebenchbenchmarkevaluatingllms,
-  title         = {3AGameFactory-GameBench: A Benchmark for Evaluating LLMs' Real-World Game Development Capabilities},
-  author        = {Yang, Yifan and Zeng, Bohan and Zhu, Kaixin and Xiao, Tianqi and Yan, Yuanyi and Liu, Jinhang and Yu, Dongge and Liu, Zhou and Shen, Chengyu and Su, Zeli and Chang, Mingkun and Hua, Daili and Wu, Zihao and Dai, Yifan and Wang, Yuran and Tong, Chengzhuo and Liang, Hao and Ma, Xiaochen and An, Ruichuan and Zhang, Sheng and Wong, Zhen Hao and Chen, Mingrui and Shi, Yang and Gao, Hongcheng and Chang, Heng and Zhang, Jinhao and Bai, Tianyi and Zeng, Zeno and Zhao, Penghao and Peng, Yuanbo and Zhang, Key and Zhao, Qihui and Zhang, Wentao},
-  year          = {2026},
-  eprint        = {2612.01413},
-  archivePrefix = {arXiv},
-  primaryClass  = {cs.AI},
-  url           = {https://arxiv.org/abs/2612.01413}
+@article{yang2026gamebench,
+  title   = {3AGameFactory-GameBench: A Benchmark for Evaluating LLMs' Real-World Game Development Capabilities},
+  author  = {Yang, Yifan and Zeng, Bohan and Zhu, Kaixin and Xiao, Tianqi and Yan, Yuanyi and Liu, Jinhang and Yu, Dongge and Liu, Zhou and Shen, Chengyu and Su, Zeli and Chang, Mingkun and Hua, Daili and Wu, Zihao and Dai, Yifan and Wang, Yuran and Tong, Chengzhuo and Liang, Hao and Ma, Xiaochen and An, Ruichuan and Zhang, Sheng and Wong, Zhen Hao and Chen, Mingrui and Shi, Yang and Gao, Hongcheng and Chang, Heng and Zhang, Jinhao and Bai, Tianyi and Zeng, Zeno and Zhao, Penghao and Peng, Yuanbo and Zhang, Key and Zhao, Qihui and Zhang, Wentao},
+  journal = {arXiv preprint arXiv:2612.01413},
+  year    = {2026}
 }
 ```
 

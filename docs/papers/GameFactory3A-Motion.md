@@ -40,15 +40,17 @@ See the paper for all baselines, the humanoid-only comparison and the user study
 
 ## What is in this repository
 
+The `vibe` motion operator uses the paper's framework to rig and animate 3D assets.
+
 | Part | Location |
 |---|---|
-| Agent skill: how an agent writes the skeleton and motion config, checks the report and fixes problems | `agent_skills/asset_qa/motion/SKILL.md` |
-| Executor: rigging, skinning, motion operators, IK and refinement, BVH / GLB export | `operators/gen_motion/funcs/vibe_motion_utils` |
-| Operator entry point | `operators/gen_motion/operator.py` (`GenMotionOperator`) |
-| Example configs (humanoid, fox, horse, synthetic chain) | `test/vibe_motion_examples/*.json` |
-| Tests | `test/test_vibe_motion.py`, `test/test_vibe_rigging.py` |
+| Agent skill for writing and checking skeleton and motion configs | [`SKILL.md`](../../agent_skills/asset_qa/motion/SKILL.md) |
+| Executor: rigging, skinning, motion operators, IK and refinement, BVH / GLB export | [`vibe_motion_utils/`](../../operators/gen_motion/funcs/vibe_motion_utils/) |
+| Operator entry point | [`GenMotionOperator`](../../operators/gen_motion/operator.py) |
+| Example configs (humanoid, fox, horse, synthetic chain) | [`vibe_motion_examples/`](../../test/vibe_motion_examples/) |
+| Tests | [`test_vibe_motion.py`](../../test/test_vibe_motion.py), [`test_vibe_rigging.py`](../../test/test_vibe_rigging.py) |
 
-The skill is what the agent reads. It describes the config blocks (`rhythm`, `style`, `program`), the motion operators (`rest`, `rotation`, `aim`, `arm_arc`, `effector`, `spring`, `translate`), how to read `vibe_report.json` and `skin_report.json`, and a troubleshooting table. The parameter reference is the header of `motion_utils/program.py`.
+See the skill for configuration and troubleshooting, and [`motion_utils/program.py`](../../operators/gen_motion/funcs/vibe_motion_utils/motion_utils/program.py) for the parameter reference.
 
 ## Quick start
 
@@ -91,7 +93,7 @@ Rigging is evaluated from raw meshes against the ground-truth rigs (Source Fidel
 ## Citation
 
 ```bibtex
-@article{zeng2026gamefactory3amotion,
+@article{zeng2026game3amotion,
   title   = {3AGameFactory-Motion: Agentic Rigging and Reliable Complex Motion Generation for Diverse 3D Assets},
   author  = {Zeng, Bohan and Zhu, Kaixin and Yang, Yifan and Yu, Dongge and Wu, Zihao and Dai, Yifan and Liu, Zhou and Niu, Junbo and Ma, Xiaochen and Ge, Shiran and Meng, Zimo and Liang, Junzhu and Zhang, Huanyao and Liu, Jinhang and Xiao, Tianqi and Zhang, Jinhao and Bai, Tianyi and Zeng, Zhixiong and Zhao, Penghao and Peng, Yuanbo and Zhang, Key and Zhang, Wentao},
   journal = {arXiv preprint arXiv:2611.30013},

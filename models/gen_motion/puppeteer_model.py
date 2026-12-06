@@ -379,14 +379,14 @@ def _weights_only_hint(
             f"checkpoints and {TRUST_CHECKPOINTS_ENV} is ignored. To load "
             "checkpoints you trust, unset TORCH_FORCE_WEIGHTS_ONLY_LOAD, "
             "compare the checkpoint SHA-256 values with "
-            f"docs/blackwell-port.md, then export {TRUST_CHECKPOINTS_ENV}=1 "
+            f"docs/vibe_recovery/blackwell-port.md, then export {TRUST_CHECKPOINTS_ENV}=1 "
             "and run again. This lets torch.load execute code contained in "
             "those files."
         )
     return (
         "\nHint: PyTorch >= 2.6 refuses the pickled objects stored in the "
         "Puppeteer checkpoints. If the checkpoints come from a source you "
-        "trust (compare their SHA-256 with docs/blackwell-port.md), export "
+        "trust (compare their SHA-256 with docs/vibe_recovery/blackwell-port.md), export "
         f"{TRUST_CHECKPOINTS_ENV}=1 and run again. This lets torch.load "
         "execute code contained in those files."
     )
