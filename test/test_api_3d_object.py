@@ -172,6 +172,8 @@ class TestConstruction(unittest.TestCase):
         """R9.1 — `model_path` is a version id; short aliases resolve."""
         self.assertEqual(TripoModel(model_path="tripo-v3.1").model_path, "v3.1-20260211")
         self.assertEqual(MeshyModel(model_path="meshy-6-text-to-3d").model_path, "meshy-6")
+        self.assertEqual(MeshyModel(model_path="meshy").model_path, "latest")
+        self.assertEqual(MeshyModel().model_path, "latest")
         # Unknown ids pass through, so a newer version needs no code change.
         self.assertEqual(TripoModel(model_path="v9.9-future").model_path, "v9.9-future")
 
@@ -232,6 +234,20 @@ class TestInference(unittest.TestCase):
         data = model.infer(image=stubs.make_ref_image(), seed=7)
         self.assertTrue(data.startswith(b"glTF"))
         self.assertEqual(model.last_call_info["task_id"], "meshy_task_1")
+
+    def test_meshy_requests_latest_model_by_default(self):
+        model = make_meshy()
+        bodies = []
+        request = model._client.request
+
+        def record(method, path, **kw):
+            if method == "POST":
+                bodies.append(kw["json_body"])
+            return request(method, path, **kw)
+
+        model._client.request = record
+        model.infer(image=stubs.make_ref_image())
+        self.assertEqual([b["ai_model"] for b in bodies], ["latest"])
 
     def test_requires_an_input(self):
         with self.assertRaises(ValueError):
