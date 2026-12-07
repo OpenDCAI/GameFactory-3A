@@ -48,6 +48,65 @@ largest-component share, stretch p99) and `gen_motion` (rig, BVH, and retarget
 artifact checks) are implemented; the remaining `metrics/` packages are empty
 placeholders.
 
+## Reusable assets from Hugging Face
+
+`ASSET_PACK` in [asset_pack.py](gen_3d_object/funcs/asset_pack.py) is the index
+for object GLBs. `SCENE_ASSETS` in [scene_assets.py](gen_3d_scene/funcs/scene_assets.py)
+indexes scenery and supporting assets for three.js. Add each curated asset to
+the catalogue that stages it.
+
+The default Hugging Face Dataset is [czkk566/scene-library](https://huggingface.co/datasets/czkk566/scene-library).
+Set `hf.repo_id` on a catalogue entry to use a different Dataset. The default
+Dataset's `catalog/sources.jsonl` lists candidate sources. Register an asset for
+this downloader after its files are published.
+
+In the Dataset, place the files under
+`<category>/<type>/<asset_id>/`, for example `foreground/tree/pine_01/`.
+Include the primary file and `meta.json` with the source, licence, attribution,
+dimensions and tags. Set `sha256` to the 64-character hex digest of the primary file
+to verify it before staging. For example, get the digest with
+`(Get-FileHash -Algorithm SHA256 model.glb).Hash` in PowerShell.
+
+Example `ASSET_PACK` entry for an asset that has been published:
+
+```python
+"pine_01": {
+    "hf": {
+        "directory": "foreground/tree/pine_01",
+        "filename": "model.glb",
+        # "revision": "<full Hugging Face commit SHA>",
+    },
+    "asset_type": "prop",
+    "forward_axis": "+z",
+    "height_metres": 8.0,
+    "licence": "CC0-1.0",
+    "attribution": "Example asset author",
+    "tags": ("tree", "conifer"),
+}
+```
+
+Use the asset's actual licence, attribution and dimensions. `revision` defaults
+to `main`. Set it to a Dataset commit SHA for repeatable downloads. Scene
+catalogue entries use `kind` (`scene`, `environment` or `texture`) in place of
+`asset_type`. Supply a self-contained GLB for objects or scene geometry, or a
+supported standalone file such as an HDR for an environment. The download
+selects the asset directory, and the current stagers copy its primary file.
+
+Install `huggingface_hub` in the environment used to run the operator, then
+request the chosen IDs. `download()` returns a path in the Hub cache. Use
+`fetch_asset_pack()` for object task outputs and optional three.js import, or
+`scene_assets.stage()` to register a scene asset in a particular three.js project.
+Set `HF_HUB_OFFLINE=1` to use the previously downloaded Hub snapshot offline.
+
+```python
+from operators.gen_3d_object.funcs import fetch_asset_pack
+
+fetch_asset_pack(
+    games=["my_game"], assets=["pine_01"], run_id="my_run",
+    import_into_project=False,
+)
+```
+
 ## Note on `gen_3d_scene`
 
 Its `funcs/` split exists to fix the perforated meshes the upstream

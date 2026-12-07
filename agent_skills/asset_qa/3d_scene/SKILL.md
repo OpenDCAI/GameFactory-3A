@@ -17,6 +17,8 @@ Ask first: **did the user specify the scene's 3D appearance?**
 Prefer downloadable assets even when the appearance is specified, if a library
 scene already matches the requested look — generation is not a goal in itself.
 
+For curated Hugging Face assets, search `SCENE_ASSETS` and `ASSET_PACK`, [fetch the selected asset IDs](../../../operators/README.md#reusable-assets-from-hugging-face), then compose the scene and review placement, scale and appearance in the engine.
+
 Do not silently switch strategies. State which row you selected and why, and if
 the user asked for the reconstruction path outside the indoor high-fidelity case,
 say that it is the unstable route before spending time on it.

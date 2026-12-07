@@ -1,16 +1,13 @@
-"""Download the freely licensed glTF pack, when generating is overkill.
+"""Download reusable GLBs from source URLs or a curated Hugging Face Dataset.
 
-three.js ships no models, so a game with no generated art has nothing to
-show. Three CC0 files cover that case, cost nothing, and arrive in
-seconds — which is the entire reason this exists next to a16 GB
-generative model.
+three.js ships no models. The built-in entries cover a few common cases
+with small, freely licensed files.
 
-Kept deliberately small: a list of URLs, a cache, and one function. Each
-entry declares the two facts glTF cannot carry, both established by
+Each entry declares the two facts glTF cannot carry, both established by
 rendering the model and looking at it (see
-``agent_skills/asset_qa/imported_asset_orientation.md``):
+``agent_skills/asset_qa/3d_object/orientation_review.md``):
 
-* ``forward_axis`` — all three face **+Z** while the runtime treats -Z as
+* ``forward_axis`` — the built-ins face **+Z** while the runtime treats -Z as
   forward, so all three need a 180° correction;
 * ``height_metres`` — the Fox is authored 79 units tall and the ToyCar at
   1/10000 scale, so "as authored" is never a usable size.
@@ -27,6 +24,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Iterable
 
+from operators.hf_asset import asset_source_url, download_hf_asset
 from pipeline.common import paths
 
 from .asset_import import import_asset, stage_task_output
@@ -93,6 +91,11 @@ def download(asset_id: str, cache_dir: Path | None = None) -> Path:
 
     entry = ASSET_PACK[asset_id]
     directory = Path(cache_dir or CACHE_DIR)
+    if "hf" in entry:
+        if Path(entry["hf"]["filename"]).suffix.lower() != ".glb":
+            raise ValueError(f"{asset_id}: the primary object file must be a GLB")
+        return download_hf_asset(asset_id, entry["hf"], directory)
+
     directory.mkdir(parents=True, exist_ok=True)
     target = directory / entry["url"].rsplit("/", 1)[-1]
     if target.is_file() and target.stat().st_size > 0:
@@ -113,24 +116,34 @@ def fetch_asset_pack(
     run_id: str = paths.DEFAULT_RUN_ID,
     import_into_project: bool = True,
 ) -> list[dict[str, Any]]:
-    """Download the pack and stage it into each game that uses it."""
+    """Stage legacy defaults, or explicitly selected HF assets in named games."""
 
     wanted_games = set(games)
     wanted_assets = set(assets)
+    wants_hf = any("hf" in ASSET_PACK.get(asset_id, {}) for asset_id in wanted_assets)
+    if wants_hf and not wanted_games:
+        raise ValueError("Specify games to stage Hugging Face object assets")
+
     results: list[dict[str, Any]] = []
     for asset_id, entry in ASSET_PACK.items():
         if wanted_assets and asset_id not in wanted_assets:
             continue
-        targets = [
-            game
-            for game in entry["games"]
-            if not wanted_games or game in wanted_games
-        ]
+        is_hf = "hf" in entry
+        if wants_hf:
+            targets = sorted(wanted_games)
+        elif is_hf:
+            continue
+        else:
+            targets = [
+                game for game in entry["games"] if not wanted_games or game in wanted_games
+            ]
         if not targets:
             continue
         source = download(asset_id)
+        task_id = f"hf-asset-{asset_id}" if is_hf else f"asset-{asset_id.replace('_', '-')}"
+        notes = entry.get("notes", "")
+        verified_by = entry.get("verified_by", "declared" if is_hf else "agent_vision")
         for game_id in targets:
-            task_id = f"asset-{asset_id.replace('_', '-')}"
             staged = stage_task_output(
                 game_id,
                 task_id,
@@ -139,12 +152,12 @@ def fetch_asset_pack(
                 meta={
                     "asset_id": asset_id,
                     "asset_type": entry["asset_type"],
-                    "source_url": entry["url"],
+                    "source_url": asset_source_url(entry),
                     "licence": entry["licence"],
                     "attribution": entry["attribution"],
                     "forward_axis": entry["forward_axis"],
                     "scale_hint_metres": entry["height_metres"],
-                    "notes": entry["notes"],
+                    "notes": notes,
                 },
             )
             record = {"asset_id": asset_id, **staged}
@@ -158,8 +171,8 @@ def fetch_asset_pack(
                         run_id=run_id,
                         forward_axis=entry["forward_axis"],
                         scale_hint_metres=entry["height_metres"],
-                        verified_by="agent_vision",
-                        notes=entry["notes"],
+                        verified_by=verified_by,
+                        notes=notes,
                         preview=False,
                     )
                 )

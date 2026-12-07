@@ -16,8 +16,10 @@ Three routes produce a 3D asset. The cheapest applicable one wins:
 | Route | Use when | Cost |
 |---|---|---|
 | **Spec** (`funcs/code_asset.py`) | the object is exactly describable — a crate, sign, wheel, rifle, railing | seconds, no GPU, no API key |
-| **Asset pack** (`funcs/asset_pack.py`) | a CC0 model of it already exists | seconds, one download |
+| **Asset pack** (`funcs/asset_pack.py`) | a licence-checked model already exists | download and import |
 | **Generate** (Tripo / Meshy / TRELLIS.2) | the surface is the point — a face, creature, tree, cloth | paid or GPU-bound, minutes |
+
+For reusable Hugging Face props and characters, search `ASSET_PACK`, [fetch the selected asset IDs](../../../operators/README.md#reusable-assets-from-hugging-face) for the current game, and check facing and scale before placing them.
 
 `suits_code_asset(subject)` returns `code`, `generate` or `ambiguous`. It
 declines rather than guesses: a procedurally "described" face wastes a
