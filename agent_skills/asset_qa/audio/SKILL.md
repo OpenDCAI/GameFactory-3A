@@ -1,7 +1,7 @@
 # Audio generation and QA Skill
 
 Use this Skill when a game plan requires **dialogue, voice lines, sound effects,
-foley, ambience, or other offline WAV assets**. This is asset generation, not a
+foley, ambience, instrumental BGM, or other offline WAV assets**. This is asset generation, not a
 runtime audio-playback contract; use the selected engine context after an asset
 has passed review.
 
@@ -28,7 +28,7 @@ that game's run directory, not in root-level `<REPO_PATH>/test_data/outputs/mech
 For every audio task, record:
 
 1. the game moment and source (player, enemy, world, UI, cinematic);
-2. asset type: `dialogue` or `sound_effect`;
+2. asset type: `dialogue`, `sound_effect`, or `bgm`;
 3. duration **required by the game code** that will play it (fire-rate interval,
    animation length, loop period), plus language/voice requirements, emotional
    delivery, distance, perspective, and any diegetic context;
@@ -45,10 +45,11 @@ reference recordings.
 
 | Need | Preferred route | Notes |
 |---|---|---|
-| Character dialogue / TTS | Qwen3-TTS or Seed Audio | Choose a voice that is licensed and suitable for the game; record speaker configuration. |
+| Character dialogue / TTS | Qwen3-TTS, Seed Audio 1.0 or Seed Audio 1.5 | Choose a voice that is licensed and suitable for the game; record speaker configuration. |
 | **Natural / mechanical one-shots** (gunshots, thunder, rain, wind, footsteps, engines, impacts, doors) | **Download a licence-checked recording** | A real recording beats a generated one for these; see *Download natural sound effects first* below. |
-| Sound effects / foley / ambience that cannot be sourced | Sony Woosh-DFlow or Seed Audio | Generate a focused one-shot first; layer and mix only after QA. |
+| Sound effects / foley / ambience that cannot be sourced | Sony Woosh-DFlow, Seed Audio or ElevenLabs SFX v3 | Generate a focused one-shot first; layer and mix only after QA. |
 | Fast cloud dialogue or SFX | Seed Audio 1.0 | One API supports both slots and outputs an offline WAV asset. |
+| Generated instrumental score | Eleven Music v2.5 | Use the `bgm` route with a prompt and target length. |
 
 Use a local/open backend when offline execution, privacy, reproducibility, or
 budget requires it. Use a cloud backend when it is permitted and gives the
@@ -64,6 +65,25 @@ privacy, or a declined budget rules it out. It is paid, so before the first call
 planned line and one-shot count including retakes, ask the user to buy access and
 supply `SEED_AUDIO_API_KEY`, and wait for an explicit answer. Local Qwen3-TTS and
 Woosh-DFlow are the fallback.
+
+For a generated one-shot or foley clip with ElevenLabs SFX v3, use
+`--audio-type sound_effect --sound-effect-backend elevenlabs_sfx --prompt "..."`
+and optionally `--duration-sec` (0.5–30). Follow the paid-backend procedure for
+`ELEVENLABS_API_KEY`. See the [ElevenLabs SFX API](https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert).
+
+For a single acted line with Seed Audio 1.5, use `--audio-type dialogue
+--dialogue-backend seed_audio_15 --text "..."` with `--language`, `--emotion`,
+and `--delivery` as needed. It uses `ARK_API_KEY`; the model chooses the voice
+and duration. See the [Ark audio API](https://docs.volcengine.com/docs/ark/generate-audio-api?lang=zh).
+
+For instrumental BGM, use `--audio-type bgm --bgm-backend eleven_music
+--prompt "..." --duration-sec 30` with `ELEVENLABS_API_KEY`. For JSONL, set
+`audio_type` to `bgm` and fill `prompt` and `duration_sec`. Use
+`--only-audio-type bgm` for a BGM-only batch. See the [Compose API](https://elevenlabs.io/docs/api-reference/music/compose).
+
+Follow the same paid-backend procedure for both providers. Set `--cache-dir`
+to reuse completed audio. Check the provider's request status before manually
+rerunning a failed generation.
 
 ### Download natural sound effects first
 

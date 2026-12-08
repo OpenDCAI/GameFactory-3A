@@ -198,12 +198,13 @@ class Gen3DObjectOperator:
 
     def run(self, inp: dict) -> dict:
         """
-        Generate a 3D object from an image prompt, or build one from a spec.
+        Generate a 3D object from an image or text, or build one from a spec.
 
         Args:
             inp (dict):
                 - image_path (str): path to the reference / concept image
                   OR image (PIL.Image): pre-loaded image
+                  OR prompt (str): text for a backend with text-to-3D support
                   OR spec (dict): a part spec, which builds the mesh instead
                   of inferring it (see `funcs/code_asset.py`)
                 - compose (dict): combine_avatar arguments, including caller-defined
@@ -231,12 +232,19 @@ class Gen3DObjectOperator:
 
         task_id = inp.get("task_id", f"task_{int(time.time())}")
         seed = inp.get("seed", 42)
-        decimation_target = inp.get("decimation_target", 1_000_000)
+        decimation_target = inp.get(
+            "decimation_target", getattr(self.model, "default_decimation_target", 1_000_000))
         texture_size = inp.get("texture_size", 4096)
 
         game_id, task_dir, out_path = self._resolve_out_path(inp, task_id)
 
-        image = self._load_image(inp)
+        model_kwargs = {}
+        if (getattr(self.model, "supports_text_to_3d", False) and inp.get("prompt")
+                and inp.get("image") is None and inp.get("image_path") is None):
+            image = None
+            model_kwargs["prompt"] = inp["prompt"]
+        else:
+            image = self._load_image(inp)
 
         t0 = time.time()
         glb_path = self.model.infer_and_save(
@@ -245,6 +253,7 @@ class Gen3DObjectOperator:
             seed=seed,
             decimation_target=decimation_target,
             texture_size=texture_size,
+            **model_kwargs,
         )
         elapsed = time.time() - t0
 

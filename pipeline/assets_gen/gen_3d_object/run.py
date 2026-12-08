@@ -9,11 +9,13 @@ object_tasks.jsonl), and writes GLB outputs grouped per game project:
 
     test_data/outputs/<game_id>/<run_id>/assets/3d_object/<task_id>/model.glb
 
-Three interchangeable backends fill the model slot (model_require.md R6):
+Interchangeable backends fill the model slot (model_require.md R6):
 
     --backend trellis2   local TRELLIS.2 weights, needs a GPU        (default)
     --backend tripo      Tripo3D cloud API,  needs $TRIPO_API_KEY
     --backend meshy      Meshy cloud API,    needs $MESHY_API_KEY
+    --backend hy3d       TokenHub cloud API, needs $TOKENHUB_API_KEY
+    --backend hi3d       TokenHub cloud API, needs $TOKENHUB_API_KEY
 
 Usage:
     # Run all tasks in the default jsonl
@@ -77,6 +79,8 @@ BACKENDS: dict[str, tuple[str, str]] = {
     "trellis2": (DEFAULT_CKPT, "TRELLIS2_CKPT"),
     "tripo": ("v3.1-20260211", "TRIPO_MODEL"),
     "meshy": ("latest", "MESHY_MODEL"),
+    "hy3d": ("hy-3d-3.6", "HY3D_MODEL"),
+    "hi3d": ("hi3d-3.0", "HI3D_MODEL"),
 }
 
 
@@ -127,6 +131,16 @@ def load_model(
         from models.gen_3d_object.meshy_model import MeshyModel
         print(f"[run] Using MeshyModel (cloud API), model={ckpt}")
         return MeshyModel(model_path=ckpt, device=device, **backend_kwargs)
+
+    if backend == "hy3d":
+        from models.gen_3d_object.hunyuan3d_model import Hunyuan3DModel
+        print(f"[run] Using Hunyuan3DModel (cloud API), model={ckpt}")
+        return Hunyuan3DModel(model_path=ckpt, device=device, **backend_kwargs)
+
+    if backend == "hi3d":
+        from models.gen_3d_object.hi3d_model import Hi3DModel
+        print(f"[run] Using Hi3DModel (cloud API), model={ckpt}")
+        return Hi3DModel(model_path=ckpt, device=device, **backend_kwargs)
 
     raise ValueError(f"Unknown backend {backend!r}. Known: {sorted(BACKENDS)}")
 
@@ -222,14 +236,19 @@ def main():
     parser.add_argument("--pipeline-type", default="1024_cascade",
                         choices=["512", "1024", "1024_cascade", "1536_cascade"])
     # Single-demo mode
-    parser.add_argument("--image",     default=None, help="Path to a single image (demo mode)")
+    demo = parser.add_mutually_exclusive_group()
+    demo.add_argument("--image", help="Path to a single image (demo mode)")
+    demo.add_argument("--prompt", help="Text for a single HY3D task (demo mode)")
     parser.add_argument("--task-id",   default="demo")
     parser.add_argument("--seed",      type=int, default=42)
     parser.add_argument("--decimation-target", type=int, default=None,
                         help="Target face count for the single-demo run. Maps to "
-                             "face_limit (Tripo) / target_polycount (Meshy); the "
-                             "operator's default of 1e6 is too large for both")
+                             "face_limit (Tripo), target_polycount (Meshy), or face_count (HY3D); "
+                             "ignored by Hi3D")
     args = parser.parse_args()
+    if args.prompt is not None and args.backend != "hy3d":
+        parser.error("--prompt requires --backend hy3d")
+    single_demo = bool(args.image) or args.prompt is not None
 
     run_id = paths.new_run_id() if args.run_id == "auto" else args.run_id
 
@@ -238,7 +257,7 @@ def main():
     # would fail before reaching the first task. Decided from the tasks
     # themselves rather than from a flag, so the caller cannot get it wrong.
     tasks_path = (
-        None if args.image
+        None if single_demo
         else paths.resolve_tasks_path(TASK_KIND, args.tasks, args.game)
     )
     spec_only = False
@@ -274,10 +293,12 @@ def main():
     operator = make_operator(model, output_dir=args.out_dir,
                              run_id=run_id, default_game_id=args.game)
 
-    if args.image:
-        # Single demo
-        task = {"image_path": args.image, "task_id": args.task_id,
-                "seed": args.seed, "game_id": args.game}
+    if single_demo:
+        task = {"task_id": args.task_id, "seed": args.seed, "game_id": args.game}
+        if args.image:
+            task["image_path"] = args.image
+        else:
+            task["prompt"] = args.prompt
         if args.decimation_target:
             task["decimation_target"] = args.decimation_target
         result = generate(task, operator)

@@ -17,7 +17,7 @@ Three routes produce a 3D asset. The cheapest applicable one wins:
 |---|---|---|
 | **Spec** (`funcs/code_asset.py`) | the object is exactly describable — a crate, sign, wheel, rifle, railing | seconds, no GPU, no API key |
 | **Asset pack** (`funcs/asset_pack.py`) | a CC0 model of it already exists | seconds, one download |
-| **Generate** (Tripo / Meshy / TRELLIS.2) | the surface is the point — a face, creature, tree, cloth | paid or GPU-bound, minutes |
+| **Generate** (Tripo / Meshy / HY3D / TRELLIS.2) | the surface is the point — a face, creature, tree, cloth | paid or GPU-bound, minutes |
 
 `suits_code_asset(subject)` returns `code`, `generate` or `ambiguous`. It
 declines rather than guesses: a procedurally "described" face wastes a
@@ -390,6 +390,15 @@ purchase/API-key page (<https://platform.tripo3d.ai/api-keys> or
 including regeneration attempts, ask the user to buy access and supply
 `TRIPO_API_KEY` / `MESHY_API_KEY`, and wait for an explicit answer. Use local
 TRELLIS.2 only when the user declines or requires offline execution.
+
+With `--backend tripo`, use the default H3.1 for general generation, `--ckpt p2`
+(P2) for low-poly props, or `--ckpt v3.5` (H3.5 Preview) for higher detail.
+For Tencent TokenHub (`TOKENHUB_API_KEY`), run `pipeline/assets_gen/gen_3d_object/run.py`
+with `--backend hy3d --ckpt hy-3d-3.6 --image <path>` for a detailed reference-based
+GLB, or `--backend hy3d --ckpt hy-3d-3.1 --prompt '<description>'` for lower-cost
+text-to-3D. Use `--backend hi3d --image <path>` for a detailed textured GLB from
+one image (Hi3D 3.0, `2048quality`, provider-default face count). Follow the paid
+backend approval step using the [TokenHub API Key page](https://console.cloud.tencent.com/tokenhub/apikey).
 
 ## Which Formats Each Engine Accepts
 

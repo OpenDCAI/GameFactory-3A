@@ -1,10 +1,10 @@
 """
 AudioGen batch/demo runner.
 
-One registered ``audio`` task exposes two asset routes. Each route can use a
-local model or the Seed Audio cloud API:
-  * ``audio_type=dialogue``     -> Qwen3-TTS (default) / Seed Audio
-  * ``audio_type=sound_effect`` -> Woosh-DFlow (default) / Seed Audio
+One registered ``audio`` task exposes three asset routes:
+  * ``audio_type=dialogue``     -> Qwen3-TTS (default) / Seed Audio 1.0 / Seed Audio 1.5
+  * ``audio_type=sound_effect`` -> Woosh-DFlow (default) / Seed Audio / ElevenLabs SFX v3
+  * ``audio_type=bgm``          -> Eleven Music v2.5
 
 Examples:
     python pipeline/assets_gen/gen_audio/run.py --game gameA_cyberpunk_shooter
@@ -30,6 +30,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from pipeline.common import paths  # noqa: E402
+from operators.gen_audio.operator import GenAudioOperator, SUPPORTED_AUDIO_TYPES  # noqa: E402
 from models.gen_audio.woosh_utils import (  # noqa: E402
     DEFAULT_WOOSH_RELEASE_BASE_URL,
 )
@@ -42,8 +43,8 @@ DEFAULT_WOOSH_TEXT_CONDITIONER_CKPT = str(
     _REPO_ROOT / "checkpoints" / "TextConditionerA"
 )
 DEFAULT_SEED_AUDIO_MODEL = "seed-audio-1.0"
-DIALOGUE_BACKENDS = ("qwen3_tts", "seed_audio")
-SOUND_EFFECT_BACKENDS = ("woosh", "seed_audio")
+DIALOGUE_BACKENDS = ("qwen3_tts", "seed_audio", "seed_audio_15")
+SOUND_EFFECT_BACKENDS = ("woosh", "seed_audio", "elevenlabs_sfx")
 DEFAULT_TASKS = paths.collect_jsonl(TASK_KIND)
 
 
@@ -118,16 +119,17 @@ def make_operator(
     output_dir: str | None = None,
     run_id: str = paths.DEFAULT_RUN_ID,
     default_game_id: str | None = None,
+    *,
+    bgm_model=None,
 ):
-    """Wire the two model slots into the model-agnostic AudioGen operator."""
-    from operators.gen_audio.operator import GenAudioOperator
-
+    """Wire the model slots into the AudioGen operator."""
     return GenAudioOperator(
         dialogue_model=dialogue_model,
         sound_effect_model=sound_effect_model,
         output_dir=output_dir,
         run_id=run_id,
         default_game_id=default_game_id,
+        bgm_model=bgm_model,
     )
 
 
@@ -142,7 +144,7 @@ def run_from_jsonl(
     game_filter: str | None = None,
     audio_type_filter: str | None = None,
 ) -> list[dict]:
-    """Run AudioGen tasks, optionally restricting dialogue or sound effects."""
+    """Run AudioGen tasks, optionally restricting to one audio type."""
     results = []
     for task, game_id in paths.iter_tasks(tasks_path, game_filter=game_filter):
         audio_type = task.get("audio_type", "sound_effect")
@@ -159,18 +161,22 @@ def run_from_jsonl(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate dialogue and game SFX assets.")
+    parser = argparse.ArgumentParser(description="Generate dialogue, game SFX and BGM assets.")
     parser.add_argument(
         "--dialogue-backend",
         choices=DIALOGUE_BACKENDS,
         default=os.environ.get("AAAGF_DIALOGUE_BACKEND", "qwen3_tts"),
-        help="Dialogue model slot: local Qwen3-TTS or the Seed Audio API.",
+        help="Dialogue model slot: local Qwen3-TTS, Seed Audio 1.0 or Ark Seed Audio 1.5.",
     )
     parser.add_argument(
         "--sound-effect-backend",
         choices=SOUND_EFFECT_BACKENDS,
         default=os.environ.get("AAAGF_SOUND_EFFECT_BACKEND", "woosh"),
-        help="Sound-effect model slot: local Woosh or the Seed Audio API.",
+        help="Sound-effect model slot: local Woosh, Seed Audio or ElevenLabs SFX v3.",
+    )
+    parser.add_argument(
+        "--bgm-backend", choices=("eleven_music",), default="eleven_music",
+        help="BGM model slot: Eleven Music v2.5.",
     )
     parser.add_argument(
         "--dialogue-ckpt",
@@ -250,14 +256,14 @@ def main() -> None:
     parser.add_argument("--woosh-cfg", type=float, default=4.5)
     parser.add_argument(
         "--only-audio-type",
-        choices=["dialogue", "sound_effect"],
+        choices=SUPPORTED_AUDIO_TYPES,
         default=None,
-        help="Batch mode: run only one route and avoid loading the unused model.",
+        help="Batch mode: run only one route and avoid loading the other models.",
     )
     # Single-demo mode.
-    parser.add_argument("--audio-type", choices=["dialogue", "sound_effect"], default=None)
+    parser.add_argument("--audio-type", choices=SUPPORTED_AUDIO_TYPES, default=None)
     parser.add_argument("--text", default=None, help="Exact dialogue text (single-demo mode)")
-    parser.add_argument("--prompt", default=None, help="SFX prompt (single-demo mode)")
+    parser.add_argument("--prompt", default=None, help="SFX or BGM prompt (single-demo mode)")
     parser.add_argument("--task-id", default="demo")
     parser.add_argument("--speaker-id", default="Vivian")
     parser.add_argument("--emotion", default="")
@@ -280,11 +286,14 @@ def main() -> None:
             parser.error("A dialogue demo requires --text.")
         if route == "sound_effect" and not args.prompt:
             parser.error("A sound-effect demo requires --prompt.")
+        if route == "bgm" and (not args.prompt or args.duration_sec is None):
+            parser.error("A BGM demo requires --prompt and --duration-sec.")
 
     active_filter = route if single_demo else args.only_audio_type
     dialogue_model = None
     sound_effect_model = None
-    if active_filter != "sound_effect":
+    bgm_model = None
+    if active_filter in (None, "dialogue"):
         if args.dialogue_backend == "seed_audio":
             dialogue_model = load_seed_audio_model(
                 "dialogue",
@@ -296,9 +305,15 @@ def main() -> None:
                 http_timeout=args.seed_audio_timeout,
                 sample_rate=args.seed_audio_sample_rate,
             )
+        elif args.dialogue_backend == "seed_audio_15":
+            from models.gen_audio.seed_audio_15_model import SeedAudio15Model
+
+            dialogue_model = SeedAudio15Model(
+                device=args.device, cache_dir=args.cache_dir, verbose=True,
+            )
         else:
             dialogue_model = load_dialogue_model(args.dialogue_ckpt, device=args.device)
-    if active_filter != "dialogue":
+    if active_filter in (None, "sound_effect"):
         if args.sound_effect_backend == "seed_audio":
             sound_effect_model = load_seed_audio_model(
                 "sound_effect",
@@ -308,6 +323,12 @@ def main() -> None:
                 api_base=args.seed_audio_api_base,
                 http_timeout=args.seed_audio_timeout,
                 sample_rate=args.seed_audio_sample_rate,
+            )
+        elif args.sound_effect_backend == "elevenlabs_sfx":
+            from models.gen_audio.elevenlabs_sfx_model import ElevenLabsSFXModel
+
+            sound_effect_model = ElevenLabsSFXModel(
+                device=args.device, cache_dir=args.cache_dir, verbose=True,
             )
         else:
             sound_effect_model = load_sound_effect_model(
@@ -320,12 +341,17 @@ def main() -> None:
                 auto_download=args.auto_download,
                 release_base_url=args.woosh_release_base_url,
             )
+    if active_filter in (None, "bgm") and args.bgm_backend == "eleven_music":
+        from models.gen_audio.eleven_music_model import ElevenMusicModel
+
+        bgm_model = ElevenMusicModel(device=args.device, cache_dir=args.cache_dir, verbose=True)
     operator = make_operator(
         dialogue_model,
         sound_effect_model,
         output_dir=args.out_dir,
         run_id=run_id,
         default_game_id=args.game,
+        bgm_model=bgm_model,
     )
 
     if single_demo:

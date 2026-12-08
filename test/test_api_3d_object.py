@@ -81,11 +81,14 @@ class FakeClient:
         self.script = script          # path fragment -> response payload
         self.artifact = artifact
         self.requests: list[str] = []
+        self.json_posts: list[dict] = []
         self.downloads: list[str] = []
         self.closed = False
 
     def request(self, method, path, **kw):
         self.requests.append(f"{method} {path}")
+        if method == "POST" and "json_body" in kw:
+            self.json_posts.append(kw["json_body"].copy())
         for fragment, payload in self.script.items():
             if fragment in path:
                 return payload
@@ -130,6 +133,81 @@ def make_meshy(**kw) -> MeshyModel:
     model = MeshyModel(api_key="test-key", **kw)
     model._client = FakeClient(MESHY_SCRIPT_IMAGE, stubs.make_minimal_glb(triangles=3))
     return model
+
+
+class TestTripoVersions(unittest.TestCase):
+    def test_h31_keeps_legacy_request_and_low_poly_flag(self):
+        model = make_tripo(low_poly=True)
+        with self.assertLogs("models.gen_3d_object.tripo_model", level="WARNING"):
+            model.infer(prompt="a crate", negative_prompt="metal", decimation_target=1_000_000)
+        self.assertEqual(model._client.json_posts, [{
+            "model": "v3.1-20260211", "texture": True, "pbr": True,
+            "texture_quality": "standard", "geometry_quality": "standard",
+            "smart_low_poly": True, "face_limit": 20_000, "prompt": "a crate",
+            "negative_prompt": "metal", "model_seed": 42, "texture_seed": 42,
+        }])
+
+    def test_p2_text_uses_native_quad_and_preserves_p_series_fields(self):
+        model = make_tripo(model_path="p2-20260801", low_poly=True, texture_quality="fast")
+        model.infer(prompt="a crate", quad=True, face_limit=25_000,
+                    generate_parts=False, smart_low_poly=False, export_uv=True)
+        self.assertEqual(model._client.json_posts, [{
+            "model": "P2-20260801", "texture": True, "pbr": True,
+            "texture_quality": "fast", "quad": True, "face_limit": 25_000,
+            "prompt": "a crate", "model_seed": 42, "texture_seed": 42, "export_uv": True,
+        }])
+
+    def test_p2_clamps_the_shared_budget_for_each_topology(self):
+        for quad, limit in ((False, 50_000), (True, 25_000)):
+            with self.subTest(quad=quad):
+                model = make_tripo(model_path="p2")
+                with self.assertLogs("models.gen_3d_object.tripo_model", level="WARNING"):
+                    model.infer(image_url="https://example.invalid/crate.png",
+                                decimation_target=1_000_000, quad=quad)
+                request, = model._client.json_posts
+                self.assertEqual(request["face_limit"], limit)
+
+    def test_p2_omits_face_limit_if_no_target(self):
+        model = make_tripo()
+        model.infer(prompt="a crate", model="tripo-p2")
+        request, = model._client.json_posts
+        self.assertEqual(request["model"], "P2-20260801")
+        self.assertNotIn("face_limit", request)
+        self.assertNotIn("geometry_quality", request)
+
+    def test_h35_preview_image_accepts_upscale_and_detailed_face_budget(self):
+        model = make_tripo(model_path="tripo-v3.5", geometry_quality="detailed")
+        data = model.infer(image=stubs.make_ref_image(), upscale=True, face_limit=5_000_000)
+        self.assertTrue(data.startswith(b"glTF"))
+        self.assertEqual(model._client.requests, ["POST /files", "POST /generation/image-to-model",
+                                                  "GET /tasks/tripo_task_1"])
+        self.assertEqual(model._client.json_posts, [{
+            "model": "v3.5-20261108", "texture": True, "pbr": True,
+            "texture_quality": "standard", "geometry_quality": "detailed",
+            "face_limit": 5_000_000, "upscale": True, "model_seed": 42, "texture_seed": 42,
+            "input": "file_stub",
+        }])
+
+    def test_h35_passes_through_parameters_and_geometry_only_parts(self):
+        model = make_tripo(model_path="v3.5", texture=False, pbr=False)
+        parameters = {"face_limit": 2_000_000, "upscale": True}
+        model.infer(prompt="a crate", generate_parts=True, parameters=parameters)
+        request, = model._client.json_posts
+        self.assertEqual(request["parameters"], parameters)
+        self.assertTrue(request["generate_parts"])
+
+    def test_new_versions_reject_unsupported_options_before_upload(self):
+        for version, option, value in (("p2", "geometry_quality", "detailed"),
+                                       ("p2", "smart_low_poly", True),
+                                       ("p2", "generate_parts", True),
+                                       ("p2", "upscale", True),
+                                       ("v3.5", "quad", True),
+                                       ("v3.5", "smart_low_poly", True)):
+            with self.subTest(version=version, option=option):
+                model = make_tripo(model_path=version)
+                with self.assertRaisesRegex(ValueError, option):
+                    model.infer(image=stubs.make_ref_image(), **{option: value})
+                self.assertEqual(model._client.requests, [])
 
 
 # ── R9 contract ───────────────────────────────────────────────────────────────
