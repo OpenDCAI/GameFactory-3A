@@ -29,14 +29,11 @@ generation before the game has a plan.
    and acceptance criteria. If the user did not specify an engine or visual
    style, ask for them before planning. If only one choice is missing, state a
    reasonable default and ask the user to confirm it before implementation.
-2. **Plan the game.** Read
-   `<REPO_PATH>/agent_skills/game_design/SKILL.md`. Turn requirements and any script
-   into a story and chronological chapter flow. Separate estimated play time from
-   fictional time; specify chapter goals, beats, branches and entry/exit conditions.
-   Derive each chapter's characters, environments, props, motion, audio, VFX and
-   frontend screens, reusing shared assets. Review JSON page layouts with basic
-   colors before final art. Detail the next playable chapter into dependency-aware
-   tasks and maintain chapter-linked TODO records throughout generation.
+2. **Plan the game.** Read `<REPO_PATH>/agent_skills/game_design/SKILL.md` to
+   choose the design focus by genre and player activity. Map the player loop into
+   chapters, rounds, or progression stages; add a playable story when the brief
+   calls for one. Identify required assets and screens, review layout sketches
+   before final art, and record tasks and dependencies for the next playable slice.
 3. **Build a playable whitebox.** Follow step 2's chapter TODOs and dependencies.
    Read `<REPO_PATH>/agent_skills/engine_context/engine_overview.md` for CodeGen
    and the selected engine API. Use simple geometry and placeholder feedback to

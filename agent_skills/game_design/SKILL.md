@@ -1,87 +1,33 @@
 ---
 name: game-design
-description: Turn requirements or a script into an original playable story, a chronological chapter plan, chapter-scoped assets and UI layouts, and traceable generation tasks.
+description: Plan playable games from a brief, script, or reference works. Choose the design focus by genre and player experience; specify story, gameplay systems and balance, character controls and camera, levels, UI, and the next playable slice as needed.
 ---
 
 # Game Design
 
-Turn supplied requirements and scripts into a playable story and chronological
-chapter plan. Assume engine selection and top-level routing are already provided;
-focus here on what happens, when it happens, and what each chapter needs.
+## When to use
 
-## Design Sequence
+Use for a new game or a change to its story, core loop, systems, levels, or progression. Start with the brief, existing script or build, target platform, assets, references, and constraints. Separate user requirements from proposed design choices.
 
-1. Extract required experiences, plot facts, constraints and open questions from
-   the brief and script. Keep stable requirement/beat IDs for traceability.
-2. Write or adapt the story using `agent_skills/game_design/narrative_design.md`.
-   Preserve supplied canon; label new plot material as proposed rather than
-   pretending it came from the user.
-3. Map chapters along estimated play time and fictional story time using
-   `agent_skills/game_design/decomposition.md`. Give every chapter a player goal,
-   ordered beats, entry/exit conditions and explicit branch destinations.
-4. Derive each chapter's characters, scenes, props, motion, audio, VFX and UI
-   needs. Define shared assets once and reference them across chapters.
-5. Specify chapter screens and interaction states using
-   `agent_skills/game_design/interaction_design.md` and the genre JSON files in
-   `agent_skills/game_design/game_layout_templates/`. Select or adapt
-   a layout by player activity, not by whichever template is easiest to fill.
-6. Convert the current chapter into dependency-aware tasks using
-   `agent_skills/game_design/task_tracking.md`. Generate, assemble and play a complete
-   loop before detailing later chapters. Revise the story and dependencies from
-   actual play evidence.
+## Choose the design focus
 
-## Feedback and Camera Handoff
+| Player experience | Prioritize |
+|---|---|
+| Systems and progression (e.g. management, collection, or idle) | Core loop, resource flows, progression, configuration, and interaction states. Add 3C and levels only if they affect decisions. |
+| Content and action (e.g. action adventure or exploration) | Character, controls, camera (3C), and level flow. Add only the systems needed to support the intended play. |
+| Story-led or hybrid | Identify the primary player activity, design only the needed tracks, and connect them in a playable slice. Do not force a plot onto a non-narrative game. |
 
-For action feedback, vibration, screen dynamics or playable camera work, read
-`agent_skills/game-feel/SKILL.md`. Include per-action confirmed-event/cue profiles
-and per-activity camera shots in the game workspace, with reduced-motion defaults
-and measurable acceptance. Reference asset IDs rather than embedding engine code.
+## Design and handoff
 
-## Asset Display within Each Genre
+1. Define the intended player experience and core loop. If references are named or needed, use the [reference index](references/game_anime_genre_reference.md) as a starting point. Record what to borrow, adapt, or exclude and distinguish reference-only material from assets cleared for reuse.
+2. Read only the relevant guides:
+   - [Story design](story_design.md): read for reference research, story adaptation, or a playable script.
+   - [Systems and balance](systems_and_balance.md): read for mechanics, progression, economy, and numerical tuning.
+   - [Character, controls, camera, and level design](character_and_level_design.md): read when movement, camera, or spatial progression matters.
+   - [Interaction design](interaction_design.md): read when planning screens, whitebox cues, or asset inspection.
+3. Use [decomposition](decomposition.md) to map required beats or gameplay milestones to chapters, rounds, or progression stages. Detail the next playable slice, reference shared assets by stable ID, and schedule dependencies through [task tracking](task_tracking.md). Keep design outputs, reference notes, and TODOs in the game workspace.
+4. Hand off camera and action feedback to the [game-feel skill](../game-feel/SKILL.md): tie cues to confirmed events, include reduced-motion behavior, and specify how to verify each cue. Keep `UI -> Mechanic -> runtime framework`; treat proposed bindings as requirements until published by Mechanic.
 
-Keep player-facing asset display pages inside the matching genre template, alongside
-login and in-game layouts; do not create a separate genre or production dashboard.
+## Acceptance
 
-- `agent_skills/game_design/game_layout_templates/rts.json`: use `rts_roster` for
-  units/heroes and `rts_equipment` for equipment, companions and modular loadouts.
-- `agent_skills/game_design/game_layout_templates/action_rpg.json`: use
-  `action_rpg_roster` for characters/forms and `action_rpg_equipment` for inventory
-  inspection and compatible comparisons.
-
-Link the list, model preview and attributes by asset ID. Keep viewing separate
-from equipping, recruiting or unlocking; mark unavailable models honestly.
-
-## Whitebox Readability
-
-During whitebox generation, prefer distinct, consistent flat colors for objects
-with substantially different functions or gameplay-relevant attributes, not an
-undifferentiated white or grey scene. Define the color-to-meaning legend before
-building the prototype and reuse it in the scene, thumbnails and asset viewers.
-Follow the semantic-color rules in `agent_skills/game_design/interaction_design.md`.
-Pair colors with labels, icons or silhouettes; keep faction ownership and temporary
-state distinguishable from functional class. Never reveal hidden information
-through diagnostic colors in player-facing views. Treat these colors as prototype
-communication aids, not a required final art style or implemented renderer feature.
-
-## Mandatory Item-by-Item Review
-
-List the requirements, chapters, assets, screens and tasks explicitly. Review each
-row using the checklist in `agent_skills/game_design/decomposition.md`; record
-its status, evidence/reference and unresolved issue. Do not replace item-level
-confirmation with a blanket statement that everything is covered. Resolve missing
-items for the next chapter before marking its design ready.
-
-## Minimum Design Handoff
-
-Provide a short premise and synopsis, a chapter timeline, a shared asset catalog,
-per-chapter asset/screen references, and executable tasks for the next chapter.
-Every required beat must map to player behavior, visible feedback and acceptance.
-Check continuity of location, inventory, character knowledge and unresolved goals.
-
-Keep gameplay and presentation jointly designed but separately implemented:
-`UI -> Mechanic -> runtime framework`. Treat binding names in design documents
-as requirements until the Mechanic contract actually publishes them.
-
-Store game-specific stories, chapter plans and TODO state in the game's workspace,
-not in this skill. The genre JSON templates are reusable design data; its preview contains
-illustrative content, not a generated game or a connected generation service.
+Link each required item to a player action or observable outcome and a test. Review the upcoming slice item by item with the [decomposition checklist](decomposition.md#mandatory-item-by-item-checklist). Play the core loop before detailing later content, and revise from observed results rather than assuming the design works because it builds.

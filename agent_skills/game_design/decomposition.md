@@ -1,97 +1,58 @@
 # Chapters, Assets and Generation Tasks
 
-Decompose by the player's chronological experience, not by asset type alone.
-Map the complete chapter flow coarsely; detail the next chapter or playable slice
-before generation. A chapter may contain several testable slices.
+Outline the full player journey, including future asset and screen needs, but
+specify only the next playable slice in detail. Use rounds, sessions, or
+progression stages instead of chapters when there is no story.
 
-## 1. Map Requirements and Script Beats
+## 1. Map Requirements and Beats
 
-Assign stable requirement and script-beat IDs. Mark each item required, optional,
-or proposed. Map every required item to a chapter and acceptance condition.
-Flag contradictions and missing transitions; never silently drop a script beat.
-Use `agent_skills/game_design/narrative_design.md` when a story must be written or adapted.
+Give requirements and beats or gameplay milestones stable IDs. Mark inputs as
+required, optional, or proposed. Map each required item to a chapter and an
+acceptance check; flag contradictions or gaps. Use [story design](story_design.md)
+when writing or adapting a script.
 
 ## 2. Build the Chapter Timeline
 
-For each chapter record:
-
-| Field | Required design decision |
+| Fields | Record |
 |---|---|
-| `id`, `order`, `title` | Stable identity and default play order |
-| `requirement_ids`, `beat_ids` | Why the chapter exists |
-| `play_time_minutes` | Estimated start/end window on the default playthrough |
-| `story_time` | Time within the fiction; distinguish flashbacks and time jumps |
-| `entry_conditions` | Prior outcomes, inventory and knowledge required |
-| `goal`, `beats` | Ordered setup, player actions, discovery and payoff |
-| `mechanics` | Introduced or reused interactions and difficulty progression |
-| `exit_conditions`, `next` | Completion, branch conditions and destination IDs |
-| `retry`, `checkpoint` | Failure recovery and state retained on retry |
-| `asset_refs`, `screen_refs` | Everything that must exist for this chapter |
-| `acceptance` | Playable, narrative, visual and technical checks |
+| `id`, `order`, `title`, `requirement_ids`, `beat_ids` | Identity, play order, and scope |
+| `play_time_minutes`, `story_time` | Estimated play window and, where relevant, fictional time |
+| `entry_conditions`, `goal`, `beats`, `mechanics` | Required state, player goal, ordered actions, and difficulty changes |
+| `exit_conditions`, `next`, `retry`, `checkpoint` | Outcomes, branch destinations, reconvergence, and state retained on retry |
+| `asset_refs`, `screen_refs`, `acceptance` | Required assets and screens, plus observable checks |
 
-Treat play-time windows as estimates, not forced cutscene timers. Give branches
-separate durations and explicit reconvergence or endings; do not add mutually
-exclusive branches together. Preserve consistent state across chapter boundaries.
-For a non-narrative game, use rounds, sessions or progression stages instead of
-forcing a plot.
+Estimate mutually exclusive branches separately. Check that entry conditions
+can be met and that state stays consistent across chapters.
 
-## 3. Derive a Per-Chapter Asset Manifest
+## 3. List Assets and Screens
 
-Walk every beat and ask what the player sees, manipulates and hears. Inventory
-characters, environments, props, motion, VFX, audio, UI graphics and cinematics
-only where the beat requires them.
+- Give each required asset a stable ID, type, purpose, first-use chapter, consuming
+  beats, source (`generate`, `reuse`, `licensed`, or `procedural`), style constraints,
+  variants, dependencies, and acceptance. Record the artifact for reused assets.
+  Define shared assets once; distinguish new assets from variants handled by
+  materials, animation, or Mechanic state.
+- List only the screens each chapter needs, keep shared screens such as title and
+  settings separate, and fill `screen_refs` using the IDs defined in
+  [interaction design](interaction_design.md).
 
-Give each asset a stable ID, type, purpose, first-use chapter, consuming beats,
-source route (`generate`, `reuse`, `licensed` or `procedural`), style constraints,
-variants, dependencies and acceptance criteria. Record existing artifacts when
-reusing them. Define shared assets once; reference their IDs from later chapters.
+## 4. Schedule the Next Slice
 
-Keep stateful variants explicit: full/empty cup, closed/open door, daytime/night
-lighting, outfit or expression changes. A prop variant is not necessarily a new
-mesh; specify whether material, animation or runtime state supplies it. Keep
-runtime behaviors as Mechanic tasks, linked to the required assets.
+Follow design → assets and Mechanic → UI bindings → assembly → play validation.
+Parallelize independent work, but implement UI bindings only after Mechanic
+publishes its finalized contract. Use [task tracking](task_tracking.md) for task
+records, status, and evidence. On design changes, recheck affected chapter, asset,
+and screen references, and reopen downstream tasks as needed.
 
-## 4. Derive Pages and Screen States
+## Mandatory Item-by-Item Checklist
 
-For every chapter, list entry screens, HUDs, contextual interactions, dialogue,
-pause/recovery and exit screens that are actually needed. Give each screen an ID,
-a layout-template ID, entry/exit conditions, content slots and required bindings.
-Reuse screens with chapter-specific content instead of duplicating implementations.
-Specify shared shell pages such as title/settings separately from chapter screens.
-Use `agent_skills/game_design/interaction_design.md` and the genre templates in
-`agent_skills/game_design/game_layout_templates/`.
+Review requirements, chapters, assets, screens, and tasks individually. Record
+`item_id`, `chapter_id`, `check`, `status`, `reference`, and `issue`. Use
+`confirmed`, `missing`, or `not_applicable`; explain what makes an item inapplicable.
 
-## 5. Schedule Work in Dependency Order
+- [ ] Check requirement coverage, chapter timing, goals, branch conditions, and retry state.
+- [ ] Check asset coverage, sources, variants, dependencies, and acceptance.
+- [ ] Check [screen states and bindings](interaction_design.md#screens-and-bindings), [whitebox cues](interaction_design.md#semantic-colors-for-whitebox-generation), and [inspection states](interaction_design.md#character-and-equipment-inspection-checklist) where applicable.
+- [ ] Check each task's inputs, outputs, dependencies, and acceptance evidence.
 
-Create chapter-linked tasks: story/design -> assets and Mechanic contract -> UI
-bindings -> assembly -> play validation. Allow independent work in parallel;
-require the finalized Mechanic contract before UI bindings are implemented.
-Use `agent_skills/game_design/task_tracking.md` for the task record and status rules.
-
-Finish the current chapter's playable loop before expanding implementation.
-On a story change, invalidate affected chapter, asset, screen and downstream task
-references. Keep later chapters at outline fidelity, but never omit their expected
-asset and page needs from the coarse plan.
-
-## 6. Mandatory Item-by-Item Checklist
-
-Produce explicit requirement, chapter, asset, screen and task lists. For each row,
-record `item_id`, `chapter_id`, `check`, `status`, `reference` and `issue`.
-Use `confirmed`, `missing` or `not_applicable`; require a reason for not_applicable.
-Treat design confirmation as distinct from implementation or playtest completion.
-
-- [ ] Map each required requirement/script beat to a chapter and acceptance check.
-- [ ] Confirm each chapter's time window, story time, goal and ordered beats.
-- [ ] Confirm every branch destination, entry/exit condition and retained state.
-- [ ] Check each chapter's characters, scenes, props, motion, audio, VFX and UI assets.
-- [ ] Confirm each asset's source, reuse, variants, dependencies and acceptance.
-- [ ] Define the whitebox color legend; distinguish major functional/attribute classes with consistent colors plus labels, symbols or silhouettes.
-- [ ] Verify each relevant asset's semantic color in both the scene and its display page, without conflicting ownership/state cues or leaking hidden information.
-- [ ] Check login/entry, in-game HUD, pause, recovery and exit screens as applicable.
-- [ ] Check character/unit archives and equipment/loadout inspection: full-body or object framing, authorized stats, slot compatibility, comparison, discovery and missing-model states.
-- [ ] Confirm each screen's genre template, states, bindings and viewport readability.
-- [ ] Confirm every task's inputs, outputs, dependencies and acceptance evidence.
-- [ ] Resolve missing items for the next chapter before marking its design ready.
-
-Expand these checks per item and chapter. Report unresolved IDs explicitly;
-do not replace individual confirmation with a blanket claim that all work is covered.
+Report unresolved IDs and resolve required gaps before marking the next slice
+ready. Design confirmation is not implementation completion or a passed playtest.
