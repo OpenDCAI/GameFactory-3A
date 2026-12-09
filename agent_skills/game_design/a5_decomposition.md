@@ -8,7 +8,7 @@ progression stages instead of chapters when there is no story.
 
 Give requirements and beats or gameplay milestones stable IDs. Mark inputs as
 required, optional, or proposed. Map each required item to a chapter and an
-acceptance check; flag contradictions or gaps. Use [story design](story_design.md)
+acceptance check; flag contradictions or gaps. Use [story design](a1_story_design.md)
 when writing or adapting a script.
 
 ## 2. Build the Chapter Timeline
@@ -33,13 +33,13 @@ can be met and that state stays consistent across chapters.
   materials, animation, or Mechanic state.
 - List only the screens each chapter needs, keep shared screens such as title and
   settings separate, and fill `screen_refs` using the IDs defined in
-  [interaction design](interaction_design.md).
+  [interaction design](a4_interaction_design.md).
 
 ## 4. Schedule the Next Slice
 
 Follow design → assets and Mechanic → UI bindings → assembly → play validation.
 Parallelize independent work, but implement UI bindings only after Mechanic
-publishes its finalized contract. Use [task tracking](task_tracking.md) for task
+publishes its finalized contract. Use [task tracking](a6_task_tracking.md) for task
 records, status, and evidence. On design changes, recheck affected chapter, asset,
 and screen references, and reopen downstream tasks as needed.
 
@@ -51,7 +51,7 @@ Review requirements, chapters, assets, screens, and tasks individually. Record
 
 - [ ] Check requirement coverage, chapter timing, goals, branch conditions, and retry state.
 - [ ] Check asset coverage, sources, variants, dependencies, and acceptance.
-- [ ] Check [screen states and bindings](interaction_design.md#screens-and-bindings), [whitebox cues](interaction_design.md#semantic-colors-for-whitebox-generation), and [inspection states](interaction_design.md#character-and-equipment-inspection-checklist) where applicable.
+- [ ] Check [screen states and bindings](a4_interaction_design.md#screens-and-bindings), [whitebox cues](a4_interaction_design.md#semantic-colors-for-whitebox-generation), and [inspection states](a4_interaction_design.md#character-and-equipment-inspection-checklist) where applicable.
 - [ ] Check each task's inputs, outputs, dependencies, and acceptance evidence.
 
 Report unresolved IDs and resolve required gaps before marking the next slice

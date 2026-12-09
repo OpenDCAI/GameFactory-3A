@@ -10,7 +10,7 @@ play time, and production scope. Do not add a plot to a game that does not need 
   only what matters to the brief: character motives, relationships, world rules,
   turning points, or the game's loop. Record sources and mark unverified details.
 - **No script or named work:** If the game needs a story, use the
-  [reference index](references/game_anime_genre_reference.md) to choose a relevant
+  [reference index](references/game_story_inference.md) to choose a relevant
   story reference and a gameplay reference. If the index has no match, research
   suitable works or proceed with a clearly labelled original proposal.
 - For each reference, state the specific element to learn from and how it becomes
@@ -30,8 +30,8 @@ play time, and production scope. Do not add a plot to a game that does not need 
 3. Write actual lines for key exchanges and label cosmetic choices. Give meaningful
    branches distinct consequences and explicit destinations or reconvergence.
    Keep a small record of character goals, world rules, known facts, and open threads.
-4. Hand off the beats to [decomposition](decomposition.md) for chapter timing,
-   assets, screens, and tasks.
+4. Map the beats to chapters, assets, screens, and tasks. Use
+   [decomposition](a5_decomposition.md) as an optional guide.
 
 ## Review before generation
 

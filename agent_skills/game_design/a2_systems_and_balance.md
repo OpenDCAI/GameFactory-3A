@@ -8,8 +8,8 @@ repeating the loop enjoyable and how the player progresses or recovers from fail
 
 1. Record purpose, unlock conditions, input, and state transitions. Draw a basic
    player-facing UI sketch (a text wireframe is sufficient). Map each display to
-   a state or event and each action to a rule, result, and error state. Use
-   [interaction design](interaction_design.md) for screen details.
+   a state or event and each action to a rule, result, and error state. Consult
+   [interaction design](a4_interaction_design.md) if more screen detail is needed.
 2. Define item grants, resource sources and sinks, timing and clock source, caps,
    and configuration fields with units, defaults, and valid ranges. Specify how
    retries, duplicate requests, saves, and reloads affect rewards and state.
@@ -20,7 +20,7 @@ repeating the loop enjoyable and how the player progresses or recovers from fail
 
 ## Research and tune
 
-Use the [reference index](references/game_anime_genre_reference.md) to find
+Use the [reference index](references/game_story_inference.md) to find
 comparable games. Prefer official rules or observed behavior; treat community
 estimates as leads, not verified numbers. Record the source, build or version
 when known, and the reason an observed pattern fits this game. Do not copy values

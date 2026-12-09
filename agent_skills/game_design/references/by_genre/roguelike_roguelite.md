@@ -1,0 +1,18 @@
+# Roguelike / Roguelite
+
+- All You Need Is Kill (Novel)
+- Balatro (Game)
+- DCSS (Game)
+- Into the Breach (Game)
+- NetHack (Game)
+- Re:ZERO -Starting Life in Another World- (Animation / Manga / Novel)
+- Risk of Rain 2 (Game)
+- The Binding of Isaac (Game)
+- Vampire Survivors (Game)
+- Hades (Game)
+- Groundhog Day (Film)
+- Brotato (Game)
+- Happy Death Day (Film)
+- Slay the Spire (Game)
+- Made in Abyss (Animation / Manga)
+- Dead Cells (Game)
