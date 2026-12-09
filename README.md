@@ -162,13 +162,12 @@ pipelines, for example [Codex](https://github.com/openai/codex),
 ```text
 1. Open a coding agent, such as Codex, Claude Code, or another compatible agent.
 2. cd GameFactory-3A
-3. Give the agent your game requirement and ask it to read agent_skills/setting_overview.md first.
+3. Give the agent your game requirements.
 ```
 
-<p><strong><span style="color: #d1242f;">IMPORTANT</span></strong><br> 
-`agent_skills/setting_overview.md` is the entry point for an agent that uses
-3AGameFactory to generate assets, gameplay, UI, and an engine-specific game.
-It routes the agent to the selected asset skill and engine API context.
+**Important:** If there’s a suitable example in [`EXAMPLES/prompts/`](EXAMPLES/prompts/), copy it and adapt it to your game before sending it to the agent.
+
+The agent can refer to [`agent_skills/setting_overview.md`](agent_skills/setting_overview.md) for the workflow and relevant skills.
 
 ### Contributing to 3AGameFactory itself
 
