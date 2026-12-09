@@ -47,6 +47,7 @@ class Hi3DModel:
         cache_dir: Optional[str] = None,
         output_format: str = "glb",
         low_poly: bool = False,
+        resolution: str = "2048quality",
         api_base: Optional[str] = None,
         http_timeout: int = 60,
         verbose: bool = False,
@@ -62,6 +63,9 @@ class Hi3DModel:
             raise ValueError("The Hi3D backend requires output_format='glb'")
         if low_poly:
             raise ValueError("Hi3D does not support --low-poly; use Tripo P2 for low-poly meshes")
+        if resolution not in ("2048quality", "2048master"):
+            raise ValueError("Hi3D resolution must be 2048quality or 2048master")
+        self.resolution = resolution
 
         self.api_key = api_key
         self.api_base = (api_base or os.environ.get("TOKENHUB_API_BASE")
@@ -100,14 +104,14 @@ class Hi3DModel:
         decimation_target: Optional[int] = None,
         texture_size: Optional[int] = None,
     ) -> bytes:
-        """Return GLB bytes using 2048quality and the provider's default face count."""
+        """Return GLB bytes using the selected resolution and provider face count."""
         # [CONTRACT-DEVIATION C3/C5] No local inference; the API has no seed.
         if image is None:
             raise ValueError("Hi3DModel.infer requires a single reference image")
         png = cloud_api.image_to_png_bytes(image)
         # Hi3D's optional face field starts at 100,000. Leave it at the provider default.
         payload = {"model": self.model_path, "request_type": 3,
-                   "resolution": "2048quality", "format": 2}
+                   "resolution": self.resolution, "format": 2}
         cache_key = cloud_api.request_hash({
             "api_base": self.api_base, "payload": payload, "output_format": self.output_format,
             "image_sha256": cloud_api.bytes_hash(png),
@@ -132,6 +136,7 @@ class Hi3DModel:
     def _cached_result(self, data: bytes, cache_key: str) -> bytes:
         self.last_call_info = {
             "provider": "hi3d", "model": self.model_path, "cached": True,
+            "resolution": self.resolution,
             "resumed": False, "cache_key": cache_key, **glb_summary(data),
         }
         return data
@@ -204,6 +209,7 @@ class Hi3DModel:
 
         self.last_call_info = {
             "provider": "hi3d", "model": self.model_path, "task_id": task_id,
+            "resolution": payload["resolution"],
             "elapsed_sec": round(time.monotonic() - t0, 1), "cached": False,
             "resumed": resumed, "cache_key": cache_key,
             "credits": task.get("result_credit_consumed"), **summary,

@@ -4,7 +4,7 @@ operators/gen_3d_scene/operator.py
 Gen3DSceneOperator — accepts a loaded geometry model (and an optional video
 world model) and processes an input dict into a textured scene mesh.
 
-A two-stage chain; the operator runs whichever stages the task needs:
+The reconstruction route runs whichever stages the task needs:
 
   1. Frames — generated from a reference image by a world model such as
      `WorldPlayModel` (`.infer(image, prompt, pose, ...) -> list[PIL.Image]`),
@@ -18,9 +18,8 @@ it: depth heads cannot express "infinitely far", so sky lands at a finite depth
 indistinguishable from real surface and gets meshed into a curtain over
 everything.
 
-Every slot is model-agnostic. Only `model` is required — without `video_model`
-the task must supply its own frames, and without `sky_model` any sky ends up in
-the mesh.
+With `direct_glb=True`, the model takes one reference image and writes the GLB
+directly. No frame or point-cloud artifacts are produced in this mode.
 
 Output layout — two modes, chosen by whether `output_dir` is given:
 
@@ -89,7 +88,7 @@ class Gen3DSceneOperator:
     Args:
         model: A loaded geometry model with
             `.infer(images: list[PIL.Image]) -> dict[str, np.ndarray]`
-            (currently `WorldMirrorModel`).
+            (currently `WorldMirrorModel`), or an image-to-GLB model in direct mode.
         video_model: (optional) A loaded world model with
             `.infer(image, prompt, pose, video_length, seed) -> list[PIL.Image]`
             (currently `WorldPlayModel`). Required only for tasks that generate
@@ -107,6 +106,7 @@ class Gen3DSceneOperator:
         run_id (str): Groups all artifacts of one generation run. Per-game mode only.
         default_game_id (str, optional): Fallback game project for tasks that
             carry no `game_id` and whose input paths reveal none.
+        direct_glb: Use the model's `infer_and_save()` to write a GLB from one image.
     """
 
     def __init__(
@@ -117,12 +117,14 @@ class Gen3DSceneOperator:
         output_dir: Optional[str] = None,
         run_id: str = "default",
         default_game_id: Optional[str] = None,
+        direct_glb: bool = False,
     ):
         self.model = model
         self.video_model = video_model
         self.sky_model = sky_model
         self.run_id = run_id
         self.default_game_id = default_game_id
+        self.direct_glb = direct_glb
         self.output_dir = Path(output_dir) if output_dir else None
         if self.output_dir is not None:
             self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -303,10 +305,11 @@ class Gen3DSceneOperator:
 
     def run(self, inp: dict) -> dict:
         """
-        Reconstruct a scene mesh.
+        Generate a scene mesh from frames or directly from one image.
 
         Args:
             inp (dict):
+                Direct GLB mode uses `image` (PIL.Image) or `image_path` (str).
                 Frame source — exactly one of:
                 - frames (list[PIL.Image]): pre-loaded frames
                 - frames_dir (str): directory of images, read in filename order
@@ -355,23 +358,48 @@ class Gen3DSceneOperator:
                 - glb_path (str): the scene mesh
                 - points_path (str | None): dense point cloud
                 - frames_dir (str | None): frames the mesh was built from
-                - num_frames (int), num_vertices (int), num_faces (int)
+                - num_frames (int), num_vertices (int | None), num_faces (int)
                 - elapsed_sec (float)
                 - game_id (str), task_kind (str), output_dir (str)
         """
-        from operators.gen_3d_scene.funcs.build_scene_mesh import build_scene_mesh
-        from operators.gen_3d_scene.funcs.scene_mask import scene_mask
-
         task_id = inp.get("task_id", f"task_{int(time.time())}")
         seed = inp.get("seed", 42)
-        num_frames = inp.get("num_frames", DEFAULT_NUM_FRAMES)
-        save_frames = inp.get("save_frames", True)
-        save_points = inp.get("save_points", True)
-
         game_id, task_dir, glb_target, points_target = self._resolve_out_paths(
             inp, task_id
         )
 
+        if self.direct_glb:
+            image = inp.get("image")
+            if not isinstance(image, Image.Image):
+                if not inp.get("image_path"):
+                    raise ValueError("Direct scene GLB generation requires one reference image")
+                with Image.open(self._resolve_path(inp["image_path"])) as source:
+                    image = source.convert("RGBA")
+            t0 = time.time()
+            glb_path = self.model.infer_and_save(image, output_path=str(glb_target), seed=seed)
+            model_call = self.model.last_call_info
+            out = {
+                "task_id": task_id, "glb_path": glb_path,
+                "points_path": None, "frames_dir": None, "num_frames": 0,
+                "num_vertices": None, "num_faces": model_call["triangles"],
+                "elapsed_sec": round(time.time() - t0, 1),
+                "game_id": game_id, "task_kind": TASK_KIND, "output_dir": str(task_dir),
+            }
+            if self.output_dir is None:
+                from pipeline.common import paths
+
+                paths.write_task_meta(task_dir, {
+                    **out, "run_id": self.run_id, "source_image": inp.get("image_path"),
+                    "model": type(self.model).__name__, "model_call": dict(model_call),
+                })
+            return out
+
+        from operators.gen_3d_scene.funcs.build_scene_mesh import build_scene_mesh
+        from operators.gen_3d_scene.funcs.scene_mask import scene_mask
+
+        num_frames = inp.get("num_frames", DEFAULT_NUM_FRAMES)
+        save_frames = inp.get("save_frames", True)
+        save_points = inp.get("save_points", True)
         frames, frame_source = self._load_frames(inp, num_frames, seed)
 
         t0 = time.time()

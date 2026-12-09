@@ -1155,6 +1155,7 @@ STUB_BACKENDS: dict[str, dict[str, Any]] = {
     "3d_scene": {
         "worldmirror": StubWorldMirrorModel,
         "worldplay": StubWorldMirrorModel,
+        "hi3d": StubHi3DModel,
     },
     "cg_video": {
         "seedance": StubVideoModel,
@@ -1192,7 +1193,8 @@ STUB_OPERATOR_KWARGS: dict[str, Any] = {
     # valid task; `worldmirror` alone needs the task to bring its own frames.
     "3d_scene": lambda model_key=None: {
         "model": STUB_BACKENDS["3d_scene"][model_key or "worldmirror"](),
-        "video_model": StubWorldPlayModel()},
+        "video_model": None if model_key == "hi3d" else StubWorldPlayModel(),
+        "direct_glb": model_key == "hi3d"},
     "cg_video": lambda model_key=None: {
         "model": STUB_BACKENDS["cg_video"][model_key or "seedance"]()},
     "audio": lambda model_key=None: {

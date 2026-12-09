@@ -15,6 +15,7 @@ from test_api_3d_object import FakeResponse, cloud_api, stubs
 
 from models.gen_3d_object import Hi3DModel
 from pipeline.assets_gen.gen_3d_object import run
+from pipeline.assets_gen.gen_3d_scene import run as scene_run
 
 API = "https://tokenhub.tencentmaas.com/v1/api/3d"
 GLB_URL = "https://example.com/hi3d.glb?signature=test"
@@ -37,6 +38,7 @@ class TestHi3D(unittest.TestCase):
         self.query_error = None
         self.download_status = 200
         self.glb = stubs.make_minimal_glb(triangles=3)
+        self.credits = 45
         self.image = stubs.make_ref_image(256)
 
     def request(self, session, method, url, *, json, **kwargs):
@@ -50,7 +52,7 @@ class TestHi3D(unittest.TestCase):
                 return FakeResponse(200, {"error": {"type": "api_error", "code": self.query_error}})
             response = {**self.job, "status": self.state}
             if self.state == "completed":
-                response.update(completed_at=1787892116, result_credit_consumed=45,
+                response.update(completed_at=1787892116, result_credit_consumed=self.credits,
                                 data={"url": GLB_URL, "cover_url": "https://example.com/cover.png"})
             return FakeResponse(200, response)
         if (method, url) == ("GET", GLB_URL):
@@ -84,6 +86,7 @@ class TestHi3D(unittest.TestCase):
         meta = json.loads((task_dir / "meta.json").read_text())
         self.assertEqual(meta["model_call"]["credits"], 45)
         self.assertEqual(meta["model_call"]["task_id"], TASK_ID)
+        self.assertEqual(meta["model_call"]["resolution"], "2048quality")
         self.assertIn("ground_plate", meta)
         cache_meta = next(self.root.glob("hi3d/*.meta.json"))
         self.assertEqual(json.loads(cache_meta.read_text())["credits"], 45)
@@ -92,7 +95,105 @@ class TestHi3D(unittest.TestCase):
             cached = self.model()
             self.assertEqual(cached.infer(self.image.convert("RGBA")), self.glb)
         self.assertTrue(cached.last_call_info["cached"])
+        self.assertEqual(cached.last_call_info["resolution"], "2048quality")
         self.assertEqual(len(self.calls), 3)
+
+    def test_scene_pipeline_defaults_to_master_and_saves_glb_unchanged(self):
+        self.glb = stubs.make_textured_glb()
+        self.credits = 145
+        image_path = self.root / "room.png"
+        image = self.image.convert("RGBA")
+        image.putpixel((0, 0), (50, 100, 200, 0))
+        image.save(image_path)
+        task_dir = self.root / "scene"
+        args = ["run.py", "--backend", "hi3d", "--device", "cpu", "--image", str(image_path),
+                "--cache-dir", str(self.root),
+                "--game", "hi3d_test", "--run-id", "offline", "--task-id", "room"]
+        with (patch.object(sys, "argv", args),
+              patch.object(scene_run.paths, "task_output_dir", return_value=task_dir),
+              patch.object(scene_run, "load_sky_model", side_effect=AssertionError("sky stage"))):
+            scene_run.main()
+        self.assertEqual(self.calls, [
+            ("POST", API + "/submit", {
+                "model": "hi3d-3.0", "request_type": 3, "resolution": "2048master", "format": 2,
+                "image_base64": base64.b64encode(cloud_api.image_to_png_bytes(image)).decode(),
+            }),
+            ("POST", API + "/query", {"model": "hi3d-3.0", "id": TASK_ID}),
+            ("GET", GLB_URL, None),
+        ])
+        self.assertEqual((task_dir / "scene.glb").read_bytes(), self.glb)
+        self.assertEqual(sorted(p.name for p in task_dir.iterdir()), ["meta.json", "scene.glb"])
+        meta = json.loads((task_dir / "meta.json").read_text())
+        self.assertEqual(meta["task_kind"], "3d_scene")
+        self.assertEqual(meta["num_frames"], 0)
+        self.assertEqual(meta["model_call"]["resolution"], "2048master")
+        self.assertEqual(meta["model_call"]["credits"], 145)
+
+    def test_scene_jsonl_accepts_quality_override_and_writes_summary(self):
+        image_path = self.root / "room.png"
+        self.image.save(image_path)
+        tasks = self.root / "tasks.jsonl"
+        tasks.write_text(json.dumps({"game_id": "hi3d_test", "task_id": "room",
+                                     "image_path": str(image_path)}) + "\n")
+        args = ["run.py", "--backend", "hi3d", "--device", "cpu", "--tasks", str(tasks),
+                "--hi3d-resolution", "2048quality", "--cache-dir", str(self.root),
+                "--run-id", "offline"]
+        with (patch.object(sys, "argv", args),
+              patch.object(scene_run.paths, "OUTPUT_ROOT", self.root)):
+            scene_run.main()
+            summary_path = scene_run.paths.results_summary_path("hi3d_test", "3d_scene", "offline")
+        self.assertEqual(self.calls[0][2]["resolution"], "2048quality")
+        (result,) = json.loads(summary_path.read_text())
+        self.assertEqual(result["task_id"], "room")
+        self.assertEqual(result["num_frames"], 0)
+        glb = Path(result["glb_path"])
+        self.assertEqual(glb.read_bytes(), self.glb)
+        meta = json.loads(glb.with_name("meta.json").read_text())
+        self.assertEqual(meta["model_call"]["resolution"], "2048quality")
+
+    def test_scene_loader_defaults_to_master(self):
+        model, video_model = scene_run.load_model("hi3d-3.0", device="cpu", backend="hi3d")
+        self.assertEqual(model.resolution, "2048master")
+        self.assertIsNone(video_model)
+        self.assertEqual(self.calls, [])
+
+    def test_modes_keep_separate_pending_tasks_and_cache_entries(self):
+        modes = ("2048quality", "2048master")
+        ids = dict(zip(modes, (TASK_ID, "master-task-id")))
+        self.state = "in_progress"
+        for mode in modes:
+            self.submit_response = FakeResponse(200, {**self.job, "id": ids[mode], "status": "queued"})
+            with self.assertRaises(cloud_api.CloudTaskTimeout) as timeout:
+                self.model(resolution=mode).infer(self.image)
+            self.assertEqual(timeout.exception.task_id, ids[mode])
+        self.assertEqual(len(list(self.root.glob("hi3d/pending/*.json"))), 2)
+        self.assertEqual([payload["resolution"] for _, url, payload in self.calls
+                          if url.endswith("/submit")], list(modes))
+
+        self.state = "completed"
+        self.calls.clear()
+        glbs = dict(zip(modes, (self.glb, stubs.make_textured_glb())))
+        for mode in modes:
+            self.glb = glbs[mode]
+            model = self.model(resolution=mode)
+            self.assertEqual(model.infer(self.image), glbs[mode])
+            self.assertTrue(model.last_call_info["resumed"])
+            self.assertEqual(model.last_call_info["task_id"], ids[mode])
+        self.assertEqual([url for _, url, _ in self.calls], [API + "/query", GLB_URL] * 2)
+        self.assertEqual([payload["id"] for _, url, payload in self.calls
+                          if url.endswith("/query")], list(ids.values()))
+        self.assertEqual(list(self.root.glob("hi3d/pending/*.json")), [])
+
+        self.calls.clear()
+        with patch.dict("os.environ", {}, clear=True):
+            for mode in modes:
+                model = self.model(resolution=mode)
+                self.assertEqual(model.infer(self.image), glbs[mode])
+                self.assertTrue(model.last_call_info["cached"])
+                self.assertEqual(model.last_call_info["resolution"], mode)
+        self.assertEqual(self.calls, [])
+        self.assertEqual({json.loads(p.read_text())["resolution"]
+                          for p in self.root.glob("hi3d/*.meta.json")}, set(modes))
 
     def test_remembers_task_after_timeout_and_download_failure(self):
         self.state = "processing"
@@ -160,6 +261,8 @@ class TestHi3D(unittest.TestCase):
             self.model(output_format="obj")
         with self.assertRaisesRegex(ValueError, "--low-poly"):
             self.model(low_poly=True)
+        with self.assertRaisesRegex(ValueError, "2048quality or 2048master"):
+            self.model(resolution="2048flash")
         with self.assertRaisesRegex(ValueError, "single reference image"):
             self.model().infer()
         with (patch.dict("os.environ", {}, clear=True),
