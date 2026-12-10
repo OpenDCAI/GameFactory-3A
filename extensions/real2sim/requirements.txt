@@ -1,0 +1,4 @@
+numpy>=1.24,<3
+Pillow>=10
+trimesh>=4
+open3d>=0.18
