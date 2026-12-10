@@ -11,7 +11,7 @@ swapped in without touching this file.
 Output layout — two modes, chosen by whether `output_dir` is given:
 
   * **per-game (default, `output_dir=None`)** — resolved by
-    `pipeline.common.paths`, so artifacts are grouped by generated game project::
+    `common.paths`, so artifacts are grouped by generated game project::
 
         test_data/outputs/<game_id>/<run_id>/assets/3d_object/<task_id>/
             ├── model.glb
@@ -110,7 +110,9 @@ from typing import Any, Optional
 
 from PIL import Image
 
-#: Registered task kind for this operator (see pipeline/common/paths.py).
+from common import paths
+
+#: Registered task kind for this operator (see common/paths.py).
 TASK_KIND = "3d_object"
 
 #: Artifact filename used by the per-game layout.
@@ -188,7 +190,6 @@ class Gen3DObjectOperator:
             game_id = str(inp.get("game_id") or inp.get("game") or "")
             return game_id, self.output_dir, self.output_dir / f"{task_id}.{suffix}"
 
-        from pipeline.common import paths
         game_id = paths.infer_game_id(inp, fallback=self.default_game_id)
         task_dir = paths.task_output_dir(game_id, TASK_KIND, task_id, run_id=self.run_id)
         filename = GLB_FILENAME if suffix == "glb" else f"model.{suffix}"
@@ -289,7 +290,6 @@ class Gen3DObjectOperator:
 
         # meta.json only in per-game mode, so legacy output dirs stay untouched.
         if self.output_dir is None:
-            from pipeline.common import paths
             meta = {
                 **result,
                 "run_id": self.run_id,
@@ -456,8 +456,6 @@ class Gen3DObjectOperator:
             )
 
         if self.output_dir is None:
-            from pipeline.common import paths
-
             meta = {
                 **result,
                 "run_id": self.run_id,

@@ -5,7 +5,7 @@ GenAudioOperator routes dialogue, sound effects and BGM to injected models
 and exports PCM16 WAV artifacts.
 
 Output modes:
-  * per-game: resolved by ``pipeline.common.paths`` as one directory per task
+  * per-game: resolved by ``common.paths`` as one directory per task
   * legacy:   <output_dir>/<task_id>.wav
 """
 from __future__ import annotations
@@ -14,6 +14,8 @@ import time
 import wave
 from pathlib import Path
 from typing import Any, Optional
+
+from common import paths
 
 TASK_KIND = "audio"
 AUDIO_FILENAME = "audio.wav"
@@ -46,8 +48,6 @@ class GenAudioOperator:
         if self.output_dir is not None:
             game_id = str(inp.get("game_id") or inp.get("game") or "")
             return game_id, self.output_dir, self.output_dir / f"{task_id}.wav"
-
-        from pipeline.common import paths
 
         game_id = paths.infer_game_id(inp, fallback=self.default_game_id)
         task_dir = paths.task_output_dir(game_id, TASK_KIND, task_id, run_id=self.run_id)
@@ -89,10 +89,10 @@ class GenAudioOperator:
 
     def run(self, inp: dict) -> dict:
         """Generate one WAV from an audio task dict."""
-        from operators.gen_audio.funcs.generate_dialogue import generate_dialogue
-        from operators.gen_audio.funcs.generate_sound_effect import generate_sound_effect
-        from operators.gen_audio.funcs.prepare_reference_audio import prepare_reference_audio
-        from operators.gen_audio.funcs.resample_audio import resample_audio
+        from .funcs.generate_dialogue import generate_dialogue
+        from .funcs.generate_sound_effect import generate_sound_effect
+        from .funcs.prepare_reference_audio import prepare_reference_audio
+        from .funcs.resample_audio import resample_audio
 
         task_id = str(inp.get("task_id", f"task_{int(time.time())}"))
         audio_type = str(inp.get("audio_type", "sound_effect"))
@@ -106,8 +106,6 @@ class GenAudioOperator:
         reference_audio = None
         reference_path = inp.get("reference_audio_path")
         if reference_path:
-            from pipeline.common import paths
-
             reference_path = paths.resolve_input_path(reference_path)
             reference_audio = prepare_reference_audio(reference_path)
 
@@ -168,8 +166,6 @@ class GenAudioOperator:
         }
 
         if self.output_dir is None:
-            from pipeline.common import paths
-
             paths.write_task_meta(task_dir, {
                 **result,
                 "run_id": self.run_id,

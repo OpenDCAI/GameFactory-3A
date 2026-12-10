@@ -56,7 +56,9 @@ from typing import Any, Optional
 
 from PIL import Image
 
-#: Registered task kind for this operator (see pipeline/common/paths.py).
+from common import paths
+
+#: Registered task kind for this operator (see common/paths.py).
 TASK_KIND = "3d_scene"
 
 #: Artifact names used by the per-game layout.
@@ -134,11 +136,7 @@ class Gen3DSceneOperator:
     @staticmethod
     def _resolve_path(path_like: str) -> Path:
         """Resolve a task path that may be relative to the repo root."""
-        path = Path(path_like)
-        if not path.is_absolute() and not path.exists():
-            repo_root = Path(__file__).resolve().parents[2]
-            path = repo_root / path_like
-        return path
+        return paths.resolve_input_path(path_like)
 
     def _load_frames(self, inp: dict, num_frames: int, seed: int) -> tuple[list, str]:
         """
@@ -295,8 +293,6 @@ class Gen3DSceneOperator:
                 self.output_dir / f"{task_id}_points.ply",
             )
 
-        from pipeline.common import paths
-
         game_id = paths.infer_game_id(inp, fallback=self.default_game_id)
         task_dir = paths.task_output_dir(game_id, TASK_KIND, task_id, run_id=self.run_id)
         return game_id, task_dir, task_dir / GLB_FILENAME, task_dir / POINTS_FILENAME
@@ -386,16 +382,14 @@ class Gen3DSceneOperator:
                 "game_id": game_id, "task_kind": TASK_KIND, "output_dir": str(task_dir),
             }
             if self.output_dir is None:
-                from pipeline.common import paths
-
                 paths.write_task_meta(task_dir, {
                     **out, "run_id": self.run_id, "source_image": inp.get("image_path"),
                     "model": type(self.model).__name__, "model_call": dict(model_call),
                 })
             return out
 
-        from operators.gen_3d_scene.funcs.build_scene_mesh import build_scene_mesh
-        from operators.gen_3d_scene.funcs.scene_mask import scene_mask
+        from .funcs.build_scene_mesh import build_scene_mesh
+        from .funcs.scene_mask import scene_mask
 
         num_frames = inp.get("num_frames", DEFAULT_NUM_FRAMES)
         save_frames = inp.get("save_frames", True)
@@ -454,8 +448,6 @@ class Gen3DSceneOperator:
         }
 
         if self.output_dir is None:
-            from pipeline.common import paths
-
             paths.write_task_meta(
                 task_dir,
                 {
@@ -487,7 +479,7 @@ class Gen3DSceneOperator:
 
     def eval(self, result: dict, task: dict) -> dict:
         """Score an already-generated scene. Reads artifacts only."""
-        from operators.gen_3d_scene.metrics import evaluate
+        from .metrics import evaluate
 
         return evaluate(result, task)
 

@@ -61,7 +61,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 # ──────────────────────────────────────────────────────────────────────────────
 
-from pipeline.common import paths  # noqa: E402
+from common import paths  # noqa: E402
 
 #: Registered task kind — keys into paths.TASK_* tables.
 TASK_KIND = "3d_object"

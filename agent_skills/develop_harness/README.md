@@ -47,7 +47,7 @@ pipeline/assets_gen/<task>/       Layer 3 — "how to run a batch and score it"
 ```
 
 **The one rule that keeps this honest:** dependencies point *downward only*.
-A model never imports an operator; an operator never imports a `run.py`.
+Models never import Operators or Pipeline. Operators can use `common.paths` for shared I/O.
 Cross-layer wiring happens exactly once — in `run.py`'s `make_operator()`.
 
 ## Workflow — adding a new asset task
@@ -56,7 +56,7 @@ Work top-down through the contracts, bottom-up through the code.
 
 ### 1. Register the task kind
 
-Add the new kind to the four tables in `<REPO_PATH>/pipeline/common/paths.py`:
+Add the new kind to the four tables in `<REPO_PATH>/common/paths.py`:
 `TASK_LAYER`, `TASK_INPUT_DIR`, `TASK_JSONL`, `TASK_COLLECT_JSONL`.
 Nothing else in the repo hardcodes a path, so this is the only registration point.
 
@@ -118,10 +118,10 @@ under one root that mirrors the test set:
 test_data/outputs/<game_id>/<run_id>/assets/<task_kind>/<task_id>/
 ```
 
-Always go through `<REPO_PATH>/pipeline/common/paths.py`:
+Always go through `<REPO_PATH>/common/paths.py`:
 
 ```python
-from pipeline.common import paths
+from common import paths
 
 paths.resolve_tasks_path(kind, args.tasks, args.game)   # inputs
 paths.task_output_dir(game_id, kind, task_id, run_id)   # artifacts

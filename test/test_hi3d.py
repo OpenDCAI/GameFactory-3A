@@ -16,6 +16,7 @@ from test_api_3d_object import FakeResponse, cloud_api, stubs
 from models.gen_3d_object import Hi3DModel
 from pipeline.assets_gen.gen_3d_object import run
 from pipeline.assets_gen.gen_3d_scene import run as scene_run
+from pipeline.common import paths as legacy_paths
 
 API = "https://tokenhub.tencentmaas.com/v1/api/3d"
 GLB_URL = "https://example.com/hi3d.glb?signature=test"
@@ -138,8 +139,9 @@ class TestHi3D(unittest.TestCase):
         args = ["run.py", "--backend", "hi3d", "--device", "cpu", "--tasks", str(tasks),
                 "--hi3d-resolution", "2048quality", "--cache-dir", str(self.root),
                 "--run-id", "offline"]
+        self.assertIs(scene_run.paths, legacy_paths)
         with (patch.object(sys, "argv", args),
-              patch.object(scene_run.paths, "OUTPUT_ROOT", self.root)):
+              patch.object(legacy_paths, "OUTPUT_ROOT", self.root)):
             scene_run.main()
             summary_path = scene_run.paths.results_summary_path("hi3d_test", "3d_scene", "offline")
         self.assertEqual(self.calls[0][2]["resolution"], "2048quality")

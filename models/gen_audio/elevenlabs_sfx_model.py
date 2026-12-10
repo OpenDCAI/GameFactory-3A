@@ -18,7 +18,8 @@ import time
 from typing import Any, Optional
 
 from models.common import cloud_api
-from models.gen_audio.seed_audio_utils import decode_wav_bytes
+
+from .seed_audio_utils import decode_wav_bytes
 
 
 class ElevenLabsSFXModel:

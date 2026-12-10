@@ -58,7 +58,7 @@ if str(_REPO_ROOT) not in sys.path:
 # ──────────────────────────────────────────────────────────────────────────────
 
 from models.gen_3d_scene.world_play_model import DEFAULT_POSE  # noqa: E402
-from pipeline.common import paths  # noqa: E402
+from common import paths  # noqa: E402
 
 #: Registered task kind — keys into paths.TASK_* tables.
 TASK_KIND = "3d_scene"

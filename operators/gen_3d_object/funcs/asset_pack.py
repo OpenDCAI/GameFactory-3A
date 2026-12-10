@@ -27,7 +27,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Iterable
 
-from pipeline.common import paths
+from common import paths
 
 from .asset_import import import_asset, stage_task_output
 

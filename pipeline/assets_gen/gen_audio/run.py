@@ -29,7 +29,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from pipeline.common import paths  # noqa: E402
+from common import paths  # noqa: E402
 from operators.gen_audio.operator import GenAudioOperator, SUPPORTED_AUDIO_TYPES  # noqa: E402
 from models.gen_audio.woosh_utils import (  # noqa: E402
     DEFAULT_WOOSH_RELEASE_BASE_URL,
