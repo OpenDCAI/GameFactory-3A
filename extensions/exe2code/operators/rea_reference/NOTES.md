@@ -70,7 +70,7 @@ re-implement it independently; do not lift the original's code, art or data.
 - REA reads provider environment variables at process start. Exporting them
   after the server is running changes nothing until it restarts.
 - Pinned versions, URLs and checksums for the optional backends are in
-  [`extensions/assets/`](../../assets/); they are not vendored here.
+  [`extensions/exe2code/assets/`](../../assets/); they are not vendored here.
 
 ## When not to use it
 

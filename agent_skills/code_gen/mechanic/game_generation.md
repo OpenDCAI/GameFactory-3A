@@ -32,8 +32,8 @@ template, inheritance target, scaffold, runtime dependency, genre constraint,
 or capability limit. Any same-Engine genre may teach structure.
 No analogous Example is required.
 For a worked example of recovering a shipped rule and the angle math behind ring
-projectiles, see `extensions/operators/rea_reference/` and
-`extensions/engine_examples/native_cpp/`.
+projectiles, see `extensions/exe2code/operators/rea_reference/` and
+`extensions/exe2code/engine_examples/native_cpp/`.
 
 ## Workflow
 

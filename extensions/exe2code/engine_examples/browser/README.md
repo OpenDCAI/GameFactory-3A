@@ -11,7 +11,7 @@ A single-page lab and a CDP sampler that show whether a speed ramp is tied to fr
   frame, `MAX_SPEED 13`, and the check-before-add order — plus the fact that the
   ramp is frame-bound, and the CDP probing method. The per-second variant is new.
 - **Corresponding Skill:**
-  [`agent_skills/game-feel/SKILL.md`](../../../agent_skills/game-feel/SKILL.md).
+  [`agent_skills/game-feel/SKILL.md`](../../../../agent_skills/game-feel/SKILL.md).
 - **Extra install:** none for the lab. Node.js >= 22 for the probe (global
   `fetch` and `WebSocket`, no dependencies).
 

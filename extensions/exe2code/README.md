@@ -1,14 +1,16 @@
-# extensions/
+# exe2code/
 
-Optional supplements to 3AGameFactory. **No rule lives here.**
+Executable-to-code supplements: recover how a shipped build implements a feature, then re-implement it cleanly. Optional additions to 3AGameFactory; **no rule lives here.**
 
 Rules live in `agent_skills/`, runtime contracts in `engine_adapters/`, and the
-asset chain in `operators/` and `pipeline/`. This directory keeps only what an
-experiment produced and what is reusable *before* it earns a place in those
-layers: a measured rule, a worked demo, a pinned tool, a reference
+asset chain in `operators/` and `pipeline/`. This module keeps only what the
+`rea` experiments produced and what is reusable *before* it earns a place in
+those layers: a measured rule, a worked demo, a pinned tool, a reference
 implementation.
 
-Nothing under `extensions/` is imported by `pipeline/`, `operators/`,
+`extensions/` is a container for modules; add a sibling directory for a
+different subject instead of growing this one. Nothing under
+`extensions/exe2code/` is imported by `pipeline/`, `operators/`,
 `engine_adapters/` or `test/`. Agents and developers read it on demand.
 
 ## Layout

@@ -6,7 +6,7 @@ Pinned external downloads for the supplements in this directory: a manifest plus
 - **License:** per tool: Apache-2.0 for apktool, jadx, jadx-headless-mcp and Ghidra; `GPL-2.0-only WITH Classpath-exception-2.0` for the Temurin JDK. The full table is in the manifest.
 - **Part used:** only the releases needed to run the REA Android/native analysis loop recorded in [`../operators/rea_reference/`](../operators/rea_reference/). No source is vendored.
 - **Corresponding Skill:**
-  [`agent_skills/develop_harness/README.md`](../../agent_skills/develop_harness/README.md)
+  [`agent_skills/develop_harness/README.md`](../../../agent_skills/develop_harness/README.md)
   — this is developer tooling for the harness, not an agent runtime skill.
 - **Extra install:** run `./download.sh` (about 0.84 GB of downloads, roughly
   1.7 GB after extraction). Ghidra needs JDK 25; see the note below.

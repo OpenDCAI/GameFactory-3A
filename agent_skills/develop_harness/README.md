@@ -12,7 +12,7 @@ Paths are written from the repository root as `<REPO_PATH>/...`; see the Path
 convention section of `<REPO_PATH>/agent_skills/setting_overview.md`. Shell
 commands in fenced code blocks are repo-root-relative — run them with
 `<REPO_PATH>` as the working directory.
-When a supplement needs an external pinned download, see `extensions/assets/` for
+When a supplement needs an external pinned download, see `extensions/exe2code/assets/` for
 the manifest and script; nothing there is imported by the pipeline.
 
 ## Contents

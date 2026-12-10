@@ -95,9 +95,9 @@ Use the [camera comparison](../../engine_adapters/three_js/examples/camera-compa
 and generated-module comparisons; one generated pair does not establish general effectiveness.
 Choose a lateral composition when player/target silhouettes obscure the action,
 then verify both actors in the actual game. Numeric defaults stay game-specific.
-When you need a worked example, see `extensions/engine_examples/godot/` for a
+When you need a worked example, see `extensions/exe2code/engine_examples/godot/` for a
 height-only jump with a published air state and
-`extensions/engine_examples/browser/` for a frame-rate-normalized speed ramp with
+`extensions/exe2code/engine_examples/browser/` for a frame-rate-normalized speed ramp with
 a CDP probe.
 
 ## Acceptance

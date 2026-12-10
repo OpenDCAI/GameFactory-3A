@@ -10,7 +10,7 @@ A height-only jump for a Godot 4 character, with the air state published for dam
   power gate, an airborne flag and a landing frame. Planar collision, terrain
   and enemy damage stay untouched.
 - **Corresponding Skill:**
-  [`agent_skills/game-feel/SKILL.md`](../../../agent_skills/game-feel/SKILL.md).
+  [`agent_skills/game-feel/SKILL.md`](../../../../agent_skills/game-feel/SKILL.md).
 - **Extra install:** Godot 4.x. No plugin, no physics body, no extra node.
 
 ## Use

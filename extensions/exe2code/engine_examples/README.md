@@ -1,4 +1,4 @@
-# extensions/engine_examples/
+# engine_examples/
 
 One reusable VFX or game-feel trick per directory, in the engine that shows it
 best.

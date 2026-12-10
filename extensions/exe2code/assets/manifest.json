@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "rea-toolchain",
-  "description": "Pinned third-party releases used by the REA analysis notes in extensions/operators/rea_reference/. Downloaded on demand; no payload is committed.",
+  "description": "Pinned third-party releases used by the REA analysis notes in extensions/exe2code/operators/rea_reference/. Downloaded on demand; no payload is committed.",
   "default_destination": "~/.cache/gf3a-extensions/rea-toolchain",
   "tools": [
     {

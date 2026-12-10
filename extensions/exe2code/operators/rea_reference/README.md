@@ -13,13 +13,13 @@ the mechanism in this repository's own code.
   prove the rule with a runtime probe when the build can run, and state what
   stayed unverified. See [`NOTES.md`](NOTES.md).
 - **Corresponding Skill:**
-  [`agent_skills/code_gen/mechanic/game_generation.md`](../../../agent_skills/code_gen/mechanic/game_generation.md)
+  [`agent_skills/code_gen/mechanic/game_generation.md`](../../../../agent_skills/code_gen/mechanic/game_generation.md)
   — use this while mapping a reference mechanic onto the target engine's Mechanic
   contract.
 - **Extra install:** yes, only when used. REA is a local MCP server
   (`npx rea-agents setup`) and native analysis needs a disassembler backend.
   Pinned Android/native backends are listed in
-  [`extensions/assets/`](../../assets/); REA reads their environment variables at
+  [`extensions/exe2code/assets/`](../../assets/); REA reads their environment variables at
   process start, so restart it after exporting them.
 
 ## Authorization

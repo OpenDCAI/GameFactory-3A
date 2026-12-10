@@ -1,4 +1,4 @@
-# extensions/operators/
+# operators/
 
 Operator-shaped additions that are not part of the core asset pipeline.
 
