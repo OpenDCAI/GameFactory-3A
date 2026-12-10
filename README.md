@@ -18,6 +18,8 @@
 > **📚 New report: [3AGameFactory-GameBench](docs/papers/GameFactory3A-GameBench.md) — evaluating LLMs' real-world game development capabilities across whitebox construction, asset generation, and integration and refinement.**
 >
 > **📚 New report: [3AGameFactory-Motion](docs/papers/GameFactory3A-Motion.md) — agentic rigging and reliable complex motion generation for diverse 3D assets. More reports are coming soon.**
+>
+> **📚 Related survey: [Coding2Anything](https://arxiv.org/abs/2612.11844)** discusses 3AGameFactory-GameBench in its review of how coding agents build and evaluate playable games. [Companion repository](https://github.com/OpenDCAI/Coding2Anything).
 
 # 3AGameFactory
 

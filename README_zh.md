@@ -19,6 +19,8 @@
 
 > **📚 新报告：[3AGameFactory-Motion](docs/papers/GameFactory3A-Motion.md) — 面向多样化 3D 资产的智能体绑骨与可靠的复杂动作生成。更多报告即将开源，敬请期待。**
 
+> **📚 相关综述：[Coding2Anything](https://arxiv.org/abs/2612.11844)** 在游戏、具身智能与模拟章节中讨论了 3AGameFactory-GameBench，介绍代码智能体如何构建和评估可玩的游戏。[配套仓库](https://github.com/OpenDCAI/Coding2Anything)。
+
 # 3AGameFactory
 
 **3AGameFactory 让 Coding Agent 根据游戏需求生成可用于游戏构建的资产与引擎代码。**
