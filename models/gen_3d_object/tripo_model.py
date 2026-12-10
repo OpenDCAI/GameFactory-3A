@@ -70,6 +70,11 @@ MODEL_ALIASES: dict[str, str] = {
     # P series — natively low-poly, the cheap option for mesh particles (B4.2).
     "tripo-p1": "P1-20260311",
     "p1": "P1-20260311",
+    "tripo-p2": "P2-20260801",
+    "p2": "P2-20260801",
+    "p2-20260801": "P2-20260801",
+    "tripo-v3.5": "v3.5-20261108",
+    "v3.5": "v3.5-20261108",
 }
 
 DEFAULT_MODEL = "v3.1-20260211"
@@ -112,9 +117,9 @@ class TripoModel:
                     because it is not pinned down in the public v3 docs; set it
                     to enable `output_format="fbx"` without touching this file.
         low_poly:   [B4.3] Ask the service for clean low-poly topology
-                    (`smart_low_poly`) instead of decimating locally.
+                    (`smart_low_poly`) on models that support it. P2 is natively low-poly.
         texture / pbr / quad / texture_quality / geometry_quality:
-                    Forwarded verbatim to the generation endpoint.
+                    Generation settings forwarded where supported.
         api_base:   Override the API root (defaults to `$TRIPO_API_BASE`).
         verbose:    Print task progress; off by default (R3.7).
     """
@@ -294,6 +299,10 @@ class TripoModel:
         provider_kwargs: dict,
     ) -> dict:
         """Generation parameters shared by the image and text endpoints."""
+        version = provider_kwargs.get("model", self.model_path)
+        version = MODEL_ALIASES.get(str(version).lower(), version)
+        p2 = version == "P2-20260801"
+        preview = version == "v3.5-20261108"
         payload: dict[str, Any] = {
             "model": self.model_path,
             "texture": self.texture,
@@ -303,12 +312,13 @@ class TripoModel:
         }
         if self.quad:
             payload["quad"] = True
-        if self.low_poly:
+        if self.low_poly and not p2:
             # [B4.3] Ask the service for low-poly topology. Decimating a 2M-face
             # mesh locally wrecks UVs and normals; generating low-poly does not.
             payload["smart_low_poly"] = True
         if decimation_target:
-            payload["face_limit"] = self._clamp_face_limit(decimation_target)
+            payload["face_limit"] = (int(decimation_target) if p2 or preview
+                                     else self._clamp_face_limit(decimation_target))
         if prompt:
             payload["prompt"] = prompt
         if negative_prompt:
@@ -319,6 +329,26 @@ class TripoModel:
             payload["model_seed"] = int(seed)
             payload["texture_seed"] = int(seed)
         payload.update(provider_kwargs)
+        if p2:
+            if payload.pop("geometry_quality") != "standard":
+                raise ValueError("Tripo P2 does not support geometry_quality.")
+            if decimation_target and "face_limit" not in provider_kwargs:
+                low, high = 48, 25_000 if payload.get("quad") else 50_000
+                limit = payload["face_limit"]
+                payload["face_limit"] = max(low, min(limit, high))
+                if payload["face_limit"] != limit:
+                    logger.warning("[tripo] P2 face_limit %s clamped to %s (range %s-%s)",
+                                   limit, payload["face_limit"], low, high)
+            unsupported = ("smart_low_poly", "generate_parts", "upscale")
+        elif preview:
+            unsupported = ("quad", "smart_low_poly")
+        else:
+            return payload
+
+        payload["model"] = version
+        for key in unsupported:
+            if payload.pop(key, False):
+                raise ValueError(f"Tripo {version} does not support {key}.")
         return payload
 
     # ── inference ─────────────────────────────────────────────────────────────
@@ -359,8 +389,7 @@ class TripoModel:
             negative_prompt: Text-to-3D only.
             image_url: Publicly reachable image URL, used instead of uploading.
             verbose: Override the constructor's verbosity for this call.
-            **provider_kwargs: Merged into the request body verbatim, so a new
-                   API parameter needs no change here.
+            **provider_kwargs: Extra request fields, such as Preview `upscale`.
 
         Returns:
             The model file as `bytes` — GLB unless `output_format`/`convert_path`

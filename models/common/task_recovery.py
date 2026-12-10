@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import time
 
-from .cloud_api import CloudAPIError, _atomic_write
+from .cloud_api import CloudAPIError, CloudTaskFailed, _atomic_write
 
 
 class PendingTaskStore:
@@ -71,7 +71,13 @@ class PendingTaskStore:
                 else:
                     fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
-    def load(self) -> str | None:
+    def _terminal_error(self, task_id: str, status: str) -> CloudTaskFailed:
+        return CloudTaskFailed(
+            f"Task {task_id} is {status} and cannot be resumed. Checkpoint: {self.path}. "
+            "Remove it only to explicitly allow a new paid task.", task_id=task_id,
+        )
+
+    def load(self, *, max_age: float | None = None) -> str | None:
         try:
             record = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -83,11 +89,24 @@ class PendingTaskStore:
                 or not isinstance(record.get("task_id"), str)
                 or not record["task_id"].strip()):
             raise self._error("Invalid accepted-task checkpoint")
-        return record["task_id"]
+        task_id = record["task_id"]
+        if record.get("terminal_status"):
+            raise self._terminal_error(task_id, record["terminal_status"])
+        created_at = record.get("created_at")
+        if (max_age is not None and isinstance(created_at, (int, float))
+                and time.time() - created_at >= max_age):
+            raise self._terminal_error(task_id, "expired")
+        return task_id
 
-    def save(self, task_id: str) -> None:
+    def mark_terminal(self, task_id: str, status: str) -> CloudTaskFailed:
+        self.save(task_id, terminal_status=status)
+        return self._terminal_error(task_id, status)
+
+    def save(self, task_id: str, *, terminal_status: str | None = None) -> None:
         record = {"version": 1, "scope": self.key, "task_id": task_id,
                   "created_at": time.time()}
+        if terminal_status is not None:
+            record["terminal_status"] = terminal_status
         try:
             _atomic_write(self.path, json.dumps(record).encode("utf-8"))
         except OSError as exc:

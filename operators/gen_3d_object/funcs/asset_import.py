@@ -23,7 +23,7 @@ import shutil
 from pathlib import Path
 from typing import Any, Mapping
 
-from pipeline.common import paths
+from common import paths
 
 TASK_KIND = "3d_object"
 

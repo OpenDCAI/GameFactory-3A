@@ -88,9 +88,7 @@ EXTRA_TASK_FIELDS: dict[str, dict] = {
     },
 }
 
-# Additional logical routes that need their own model-slot coverage. Most asset
-# kinds have one route; AudioGen dispatches dialogue and sound effects to
-# different injected models, so both must be exercised by the quick smoke test.
+# AudioGen has three injected model slots. Exercise each one in the smoke test.
 EXTRA_ROUTE_TASKS: dict[str, list[dict]] = {
     "audio": [{
         "task_id": "smoke_task_sfx_001",
@@ -99,6 +97,11 @@ EXTRA_ROUTE_TASKS: dict[str, list[dict]] = {
         "sound_category": "one_shot",
         "duration_sec": 0.25,
         "sample_rate": 48_000,
+    }, {
+        "task_id": "smoke_task_bgm_001",
+        "audio_type": "bgm",
+        "prompt": "Light instrumental music for a village at dawn.",
+        "duration_sec": 3,
     }],
 }
 

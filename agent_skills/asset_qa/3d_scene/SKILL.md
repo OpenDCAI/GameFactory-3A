@@ -12,6 +12,7 @@ Ask first: **did the user specify the scene's 3D appearance?**
 |---|---|---|
 | **Appearance not specified** — no reference image, no described look | **Downloadable, licence-checked assets.** Search the selected engine's own asset library for a usable scene or environment kit: UE5 (Fab / Marketplace, Quixel), Unity (Asset Store, packages), Godot (Asset Library), Blender (bundled assets, CC0 libraries), three.js (curated CC0 packs — see `<REPO_PATH>/agent_skills/engine_context/three_js_api.md`) | Nothing constrains the look, so a licensed, artist-made scene is more shippable than anything generated, and it imports through a documented path. Record source and licence |
 | **Appearance specified** — reference image or a described look | **Lay out the terrain/ground first, then add foreground objects** (see *Ground first, then objects* below, and *Scene construction code chain* for the mechanised form) | WorldPlay-style reconstruction is **not yet stable enough** to be the default. Ground + placed props is controllable, editable, and reproduces a requested look reliably |
+| **Single reference image, static indoor set or diorama** | **Hi3D Master** | Generates one textured scene mesh with the original floor preserved |
 | **Appearance specified, the space is indoor/enclosed, and the user needs high fidelity** | WorldPlay-style reconstruction | This is the one case where the reconstruction path earns its instability: an enclosed volume has no horizon or sky to break, and one reference image can carry the whole interior |
 
 Prefer downloadable assets even when the appearance is specified, if a library
@@ -50,6 +51,26 @@ open.
 |---|---|---|
 | Closed / indoor / bounded (rooms, corridors, arenas with walls) | WorldPlay-style reconstruction, when the fidelity bar justifies it | One reference image can become multi-view footage, then a coherent scene mesh |
 | Open / outdoor / unbounded (fields, roads, city blocks, terrain) | Base plane or terrain + place objects | Horizon and sky break depth-to-mesh; composition from ground + props is more controllable |
+
+## Static scene mesh — Hi3D
+
+Hi3D scenes default to `2048master` for static interiors, dioramas and complex
+scene meshes. Provide one image with the floor and layout visible, and set
+`TOKENHUB_API_KEY` in the environment.
+From the repo root:
+
+```bash
+python pipeline/assets_gen/gen_3d_scene/run.py --backend hi3d --device cpu \
+  --image room.png --game my_game --task-id room \
+  --cache-dir "${AAAGF_API_CACHE:-test_data/outputs/_api_cache}"
+```
+
+TokenHub lists 145 credits per new textured Master task (about CNY 22.13).
+Set `--hi3d-resolution 2048quality` for 45 credits (about CNY 6.87).
+See [TokenHub pricing](https://cloud.tencent.com/document/product/1823/130055/).
+The runner writes the original `scene.glb` under `3d_scene/<task_id>/`. Keep the
+same image, resolution and cache directory to reuse a result or resume a task.
+Separate props, collision and character navigation require authoring in the engine.
 
 ## Closed scenes — WorldPlay / point-cloud → mesh
 
