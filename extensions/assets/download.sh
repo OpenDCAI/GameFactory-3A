@@ -378,9 +378,19 @@ case "$MODE" in
     ;;
 esac
 
+if [ -n "$ONLY" ]; then
+  known_ids="$(rows | cut -d'|' -f1)"
+  for only_id in $(printf '%s' "$ONLY" | tr ',' ' '); do
+    if ! printf '%s\n' "$known_ids" | grep -Fxq "$only_id"; then
+      die "--only: unknown tool id '$only_id'"
+    fi
+  done
+fi
+
 if [ "$MODE" = "list" ]; then
   printf '%-20s %-10s %9s  %-44s %s\n' "ID" "VERSION" "SIZE" "LICENSE" "URL"
   while IFS='|' read -r id version kind url file sha bytes license homepage install_dir provides resolver release sentinel; do
+    selected "$id" || continue
     printf '%-20s %-10s %9s  %-44s %s\n' "$id" "$version" "$(human "$bytes")" "$license" "$homepage"
   done < <(rows)
   exit 0
