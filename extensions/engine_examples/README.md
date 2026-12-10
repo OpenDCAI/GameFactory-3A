@@ -11,6 +11,7 @@ imports them.
 | Engine | Demo | Reusable idea |
 |---|---|---|
 | [`godot/`](godot/) | Height-only jump | Keep collision planar and publish an air state instead of adding a physics body. |
+| [`browser/`](browser/) | Frame-rate speed lab | Normalize a per-frame ramp to per-second, and prove it with a CDP probe. |
 
 Add an engine directory only when the demo exercises that engine's own API. A
 genre is not an engine, and a screenshot is not a demo.

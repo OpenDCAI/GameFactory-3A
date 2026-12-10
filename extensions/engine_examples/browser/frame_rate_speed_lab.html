@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frame-rate speed lab</title>
+<style>
+  :root {
+    --bg: #0e1116;
+    --panel: #161b23;
+    --line: #2a3342;
+    --ink: #e6ebf2;
+    --muted: #8b98ab;
+    --accent: #ffb454;
+    --ok: #6ee7a8;
+    --warn: #ff7a7a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); }
+  body {
+    font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    padding: 24px 16px 48px;
+  }
+  main { max-width: 1000px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: .3px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 12px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px;
+    margin-bottom: 16px;
+  }
+  label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; }
+  label .row { display: flex; align-items: center; gap: 8px; }
+  label output { color: var(--ink); min-width: 4.5em; text-align: right; }
+  select, input[type=range] { width: 100%; }
+  select {
+    background: #0b0e13; color: var(--ink); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px; font: inherit;
+  }
+  input[type=range] { accent-color: var(--accent); }
+  .buttons { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
+  button {
+    background: #222a36; color: var(--ink); border: 1px solid var(--line);
+    border-radius: 6px; padding: 7px 14px; font: inherit; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #14181f; border-color: var(--accent); font-weight: 700; }
+  canvas { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); }
+  #stage { margin-bottom: 12px; }
+  .readout {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+    margin: 14px 0 20px;
+  }
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; padding: 10px 12px;
+  }
+  .card .k { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .6px; }
+  .card .v { font-size: 18px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  table { border-collapse: collapse; width: 100%; margin-top: 10px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  #compare-wrap { display: none; margin-top: 16px; }
+  #compare-wrap.show { display: block; }
+  details { margin-top: 20px; color: var(--muted); }
+  summary { cursor: pointer; color: var(--ink); }
+  code { color: var(--accent); }
+  .note { color: var(--muted); font-size: 12px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Frame-rate speed lab</h1>
+  <p class="sub">One speed rule, three ways, at 30 / 60 / 120 Hz. The original ramps per rendered frame; the normalized variant ramps per second.</p>
+
+  <section class="controls" aria-label="Simulation controls">
+    <label>Mode
+      <select id="mode">
+        <option value="frame">per frame (original)</option>
+        <option value="second">per second (normalized)</option>
+        <option value="fixed">constant (manual)</option>
+      </select>
+    </label>
+    <label>Simulated rate
+      <select id="hz">
+        <option value="0">this display</option>
+        <option value="30">30 Hz</option>
+        <option value="60" selected>60 Hz</option>
+        <option value="120">120 Hz</option>
+      </select>
+    </label>
+    <label>Start speed
+      <span class="row"><input id="start" type="range" min="1" max="8" step="0.1" value="6"><output id="start-out"></output></span>
+    </label>
+    <label>Acceleration per frame
+      <span class="row"><input id="accel" type="range" min="0.0002" max="0.01" step="0.0002" value="0.001"><output id="accel-out"></output></span>
+    </label>
+    <label>Maximum speed
+      <span class="row"><input id="maximum" type="range" min="8" max="20" step="0.5" value="13"><output id="maximum-out"></output></span>
+    </label>
+    <div class="buttons">
+      <button id="run" class="primary">Run</button>
+      <button id="reset">Reset</button>
+      <button id="compare">Compare 5 s</button>
+    </div>
+  </section>
+
+  <canvas id="stage" width="960" height="240" aria-label="Scrolling ground at the simulated speed"></canvas>
+  <canvas id="chart" width="960" height="130" aria-label="Speed over simulated time"></canvas>
+
+  <section class="readout" aria-label="Live measurements">
+    <div class="card"><div class="k">speed</div><div class="v" id="v-speed">6.000</div></div>
+    <div class="card"><div class="k">frames</div><div class="v" id="v-frames">0</div></div>
+    <div class="card"><div class="k">sim time</div><div class="v" id="v-time">0.0 s</div></div>
+    <div class="card"><div class="k">ramp per second</div><div class="v" id="v-rate">0.060</div></div>
+    <div class="card"><div class="k">to maximum</div><div class="v" id="v-cap">116.7 s</div></div>
+    <div class="card"><div class="k">distance</div><div class="v" id="v-distance">0</div></div>
+  </section>
+
+  <section id="compare-wrap" aria-label="Fixed five-second comparison">
+    <table>
+      <thead>
+        <tr><th>mode</th><th>rate</th><th>frames in 5 s</th><th>speed gain in 5 s</th></tr>
+      </thead>
+      <tbody id="compare-body"></tbody>
+    </table>
+    <p class="note">Headless run with the current controls. Per-frame gain scales with the frame count; per-second gain does not.</p>
+  </section>
+
+  <details>
+    <summary>What this shows, and what it does not</summary>
+    <p>The shipped rule is <code>if speed &lt; max: speed += 0.001</code> once per rendered frame, starting at <code>6</code> and capped at <code>13</code>. The check happens before the add, so the last value can exceed the cap by one step.</p>
+    <p>At 60 Hz the ramp needs <code>(13 - 6) / 0.001 = 7000</code> frames, about 116.7 s. At 120 Hz the same real second contains twice as many frames, so it reaches the cap in about 58.3 s. The normalized mode adds <code>acceleration &times; 60 &times; dt</code> instead, which makes the ramp independent of the frame rate.</p>
+    <p>This page draws its own primitives and contains no assets or code from the reference game. It measures one rule on one machine; it does not measure difficulty or feel.</p>
+  </details>
+</main>
+
+<script>
+'use strict';
+
+const ui = {
+  mode: document.getElementById('mode'),
+  hz: document.getElementById('hz'),
+  start: document.getElementById('start'),
+  accel: document.getElementById('accel'),
+  maximum: document.getElementById('maximum'),
+  run: document.getElementById('run'),
+  reset: document.getElementById('reset'),
+  compare: document.getElementById('compare'),
+  stage: document.getElementById('stage'),
+  chart: document.getElementById('chart'),
+  startOut: document.getElementById('start-out'),
+  accelOut: document.getElementById('accel-out'),
+  maximumOut: document.getElementById('maximum-out'),
+  vSpeed: document.getElementById('v-speed'),
+  vFrames: document.getElementById('v-frames'),
+  vTime: document.getElementById('v-time'),
+  vRate: document.getElementById('v-rate'),
+  vCap: document.getElementById('v-cap'),
+  vDistance: document.getElementById('v-distance'),
+  compareWrap: document.getElementById('compare-wrap'),
+  compareBody: document.getElementById('compare-body'),
+};
+
+const FRAME_RATE = 60; // the reference rate the original rule was written for
+
+const state = {
+  speed: 6,
+  frames: 0,
+  elapsed: 0,
+  distance: 0,
+  samples: [],
+  lastSample: 0,
+  acc: 0,
+  lastFrame: 0,
+  running: false,
+  measuredHz: 60,
+};
+
+function readControls() {
+  return {
+    mode: ui.mode.value,
+    hz: Number(ui.hz.value),
+    start: ui.start.valueAsNumber,
+    accel: ui.accel.valueAsNumber,
+    maximum: ui.maximum.valueAsNumber,
+  };
+}
+
+function refreshOutputs() {
+  const c = readControls();
+  ui.startOut.value = c.start.toFixed(1);
+  ui.accelOut.value = c.accel.toFixed(4);
+  ui.maximumOut.value = c.maximum.toFixed(1);
+}
+
+// One simulated frame. The per-second mode converts the same per-frame value
+// into a time rate, so both modes share the sliders.
+function stepOnce(sim, dt, controls) {
+  let accel = 0;
+  if (controls.mode === 'frame') {
+    accel = controls.accel;
+  } else if (controls.mode === 'second') {
+    accel = controls.accel * FRAME_RATE * dt;
+  }
+  if (sim.speed < controls.maximum) {
+    sim.speed += accel;
+  }
+  sim.frames += 1;
+  sim.elapsed += dt;
+}
+
+function reset() {
+  const c = readControls();
+  state.speed = c.start;
+  state.frames = 0;
+  state.elapsed = 0;
+  state.distance = 0;
+  state.samples = [{ t: 0, v: c.start }];
+  state.lastSample = 0;
+  state.acc = 0;
+  state.lastFrame = 0;
+  state.running = false;
+  state.measuredHz = 60;
+  ui.run.textContent = 'Run';
+  draw();
+}
+
+function advance(dt) {
+  const c = readControls();
+  stepOnce(state, dt, c);
+  state.distance += state.speed * dt * FRAME_RATE;
+  if (state.elapsed - state.lastSample >= 0.2) {
+    state.lastSample = state.elapsed;
+    state.samples.push({ t: state.elapsed, v: state.speed });
+    if (state.samples.length > 900) state.samples.shift();
+  }
+}
+
+function tick(now) {
+  requestAnimationFrame(tick);
+  if (!state.running) {
+    draw();
+    return;
+  }
+  if (state.lastFrame === 0) state.lastFrame = now;
+  let dt = (now - state.lastFrame) / 1000;
+  state.lastFrame = now;
+  if (dt > 0.25) dt = 0.25; // the tab was backgrounded
+  if (dt > 0) state.measuredHz = state.measuredHz * 0.9 + (1 / dt) * 0.1;
+
+  const c = readControls();
+  if (c.hz === 0) {
+    advance(dt);
+  } else {
+    state.acc += dt;
+    const step = 1 / c.hz;
+    let guard = 0;
+    while (state.acc >= step && guard < 600) {
+      advance(step);
+      state.acc -= step;
+      guard += 1;
+    }
+    if (guard >= 600) state.acc = 0;
+  }
+  draw();
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function draw() {
+  const c = readControls();
+  const ctx = ui.stage.getContext('2d');
+  const w = ui.stage.width;
+  const h = ui.stage.height;
+  const ground = h - 52;
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = '#0e1116';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#161b23';
+  ctx.fillRect(0, ground, w, h - ground);
+  ctx.strokeStyle = '#2a3342';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, ground + 0.5);
+  ctx.lineTo(w, ground + 0.5);
+  ctx.stroke();
+
+  // Ground ticks scroll at the reference pixel rate: speed * 60 px/s.
+  const gap = 42;
+  const offset = state.distance % gap;
+  ctx.strokeStyle = '#243040';
+  for (let x = -gap + offset; x < w + gap; x += gap) {
+    ctx.beginPath();
+    ctx.moveTo(x, ground + 4);
+    ctx.lineTo(x - 14, h);
+    ctx.stroke();
+  }
+
+  const runnerX = 150;
+  const runnerW = 30;
+  const runnerH = 40;
+  ctx.fillStyle = '#ffb454';
+  roundRect(ctx, runnerX, ground - runnerH, runnerW, runnerH, 6);
+  ctx.fill();
+  ctx.fillStyle = '#0e1116';
+  ctx.fillRect(runnerX + 8, ground - runnerH + 9, 5, 5);
+  ctx.fillRect(runnerX + 18, ground - runnerH + 9, 5, 5);
+
+  const span = Math.max(0.001, c.maximum - c.start);
+  const fill = Math.max(0, Math.min(1, (state.speed - c.start) / span));
+  ctx.fillStyle = '#243040';
+  roundRect(ctx, runnerX + 54, ground - 12, 160, 8, 4);
+  ctx.fill();
+  ctx.fillStyle = fill >= 1 ? '#6ee7a8' : '#ffb454';
+  roundRect(ctx, runnerX + 54, ground - 12, Math.max(2, 160 * fill), 8, 4);
+  ctx.fill();
+
+  ctx.fillStyle = '#e6ebf2';
+  ctx.font = '600 15px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillText(state.speed.toFixed(3), runnerX + 54, ground - 22);
+  ctx.fillStyle = '#8b98ab';
+  ctx.font = '12px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillText('speed', runnerX + 124, ground - 22);
+  ctx.fillText(state.elapsed.toFixed(1) + ' s', w - 78, 26);
+
+  drawChart();
+  updateReadout(c);
+}
+
+function drawChart() {
+  const ctx = ui.chart.getContext('2d');
+  const w = ui.chart.width;
+  const h = ui.chart.height;
+  const pad = { l: 46, r: 16, t: 12, b: 18 };
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = '#0e1116';
+  ctx.fillRect(0, 0, w, h);
+
+  const c = readControls();
+  const xMax = Math.max(10, state.elapsed);
+  const yMin = Math.min(c.start, ...state.samples.map((s) => s.v));
+  const yMax = Math.max(c.maximum + 0.1, ...state.samples.map((s) => s.v));
+
+  const px = (t) => pad.l + (t / xMax) * (w - pad.l - pad.r);
+  const py = (v) => h - pad.b - ((v - yMin) / (yMax - yMin)) * (h - pad.t - pad.b);
+
+  ctx.strokeStyle = '#243040';
+  ctx.lineWidth = 1;
+  ctx.fillStyle = '#8b98ab';
+  ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  for (let i = 0; i <= 3; i += 1) {
+    const v = yMin + ((yMax - yMin) * i) / 3;
+    const y = py(v);
+    ctx.beginPath();
+    ctx.moveTo(pad.l, y);
+    ctx.lineTo(w - pad.r, y);
+    ctx.stroke();
+    ctx.fillText(v.toFixed(1), 6, y + 4);
+  }
+  ctx.fillText('0 s', pad.l, h - 4);
+  ctx.fillText(xMax.toFixed(0) + ' s', w - pad.r - 30, h - 4);
+
+  if (state.samples.length < 2) return;
+  ctx.strokeStyle = '#ffb454';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  state.samples.forEach((s, i) => {
+    const x = px(s.t);
+    const y = py(s.v);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+}
+
+function updateReadout(c) {
+  const rate = c.mode === 'frame'
+    ? c.accel * (c.hz === 0 ? state.measuredHz : c.hz)
+    : c.accel * FRAME_RATE;
+  ui.vSpeed.textContent = state.speed.toFixed(3);
+  ui.vFrames.textContent = String(state.frames);
+  ui.vTime.textContent = state.elapsed.toFixed(1) + ' s';
+  ui.vRate.textContent = rate.toFixed(3);
+  ui.vDistance.textContent = Math.round(state.distance).toLocaleString('en-US');
+
+  if (c.mode === 'fixed') {
+    ui.vCap.textContent = 'n/a';
+  } else if (c.mode === 'frame') {
+    const frames = Math.max(0, Math.ceil((c.maximum - state.speed) / c.accel));
+    ui.vCap.textContent = frames + ' f / ' + (frames / (c.hz === 0 ? state.measuredHz : c.hz)).toFixed(1) + ' s';
+  } else {
+    ui.vCap.textContent = (Math.max(0, c.maximum - state.speed) / (c.accel * FRAME_RATE)).toFixed(1) + ' s';
+  }
+}
+
+function simulate(mode, hz, seconds) {
+  const c = readControls();
+  const sim = { speed: c.start, frames: 0, elapsed: 0 };
+  const dt = hz === 0 ? 1 / 60 : 1 / hz;
+  const steps = Math.round(seconds / dt);
+  for (let i = 0; i < steps; i += 1) stepOnce(sim, dt, { mode, accel: c.accel, maximum: c.maximum });
+  return sim;
+}
+
+function runComparison() {
+  ui.compareBody.textContent = '';
+  const c = readControls();
+  for (const mode of ['frame', 'second']) {
+    for (const hz of [30, 60, 120]) {
+      const sim = simulate(mode, hz, 5);
+      const row = document.createElement('tr');
+      const cells = [mode === 'frame' ? 'per frame' : 'per second', hz + ' Hz', String(sim.frames), (sim.speed - c.start).toFixed(3)];
+      for (const value of cells) {
+        const cell = document.createElement('td');
+        cell.textContent = value;
+        row.appendChild(cell);
+      }
+      ui.compareBody.appendChild(row);
+    }
+  }
+  ui.compareWrap.classList.add('show');
+}
+
+ui.run.addEventListener('click', () => {
+  state.running = !state.running;
+  if (state.running) {
+    state.lastFrame = 0;
+    ui.run.textContent = 'Pause';
+  } else {
+    ui.run.textContent = 'Run';
+  }
+});
+
+ui.reset.addEventListener('click', reset);
+ui.compare.addEventListener('click', runComparison);
+
+for (const input of [ui.mode, ui.hz, ui.start, ui.accel, ui.maximum]) {
+  input.addEventListener('input', () => {
+    refreshOutputs();
+    reset();
+  });
+}
+
+// Exposed for probe_speed.mjs and for console inspection.
+window.__lab = state;
+
+refreshOutputs();
+reset();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
