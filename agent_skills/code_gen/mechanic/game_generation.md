@@ -31,6 +31,8 @@ allowed root; never scan an entire root by default. An Example is not a base,
 template, inheritance target, scaffold, runtime dependency, genre constraint,
 or capability limit. Any same-Engine genre may teach structure.
 No analogous Example is required.
+For a worked example of recovering a shipped rule, see
+`extensions/operators/rea_reference/`.
 
 ## Workflow
 
