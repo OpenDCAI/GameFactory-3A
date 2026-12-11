@@ -137,7 +137,7 @@ def prepare(video, output, method, frames=5):
     write_json(output / "task.json", task)
     write_json(output / "assets.json", {"assets": []})
     (output / "AGENT_TASK.md").write_text(
-        f"Read {EXTENSION / 'SKILL.md'} and task.json.\n"
+        f"Read {EXTENSION.parents[1] / 'agent_skills/extensions/real2sim/SKILL.md'} and task.json.\n"
         "Inspect the source video and frames. Author scene/scene.js and supporting assets.\n"
         "Use the selected method, render, inspect and refine the editable scene.\n",
         encoding="utf-8",
