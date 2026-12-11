@@ -17,7 +17,7 @@ Require the caller to provide:
 - the clip purpose: `opening`, `cutscene`, `ultimate`, or `promo`;
 - one intended output clip per requested task, with acceptance criteria;
 - optional material paths and the declared role of each material;
-- the selected model (`h3` or `seedance`), or permission to use the default;
+- the selected model (`h3`, `seedance`, `happywan`, or `happywan-prime`), or permission to use the default;
 - optional duration, aspect ratio, seed, and stable `task_id`.
 
 When 3AGameFactory invokes this Skill as a child capability, also require the
@@ -69,6 +69,9 @@ envelopes. Do not represent several independently generated clips as one task.
    - never select or mention the excluded last-frame-only mode.
 3. Use the requested model, normalized to lowercase; otherwise use `h3`. Read
    `<REPO_PATH>/agent_skills/asset_qa/cg_video/game-cg-director/models/<model>.md`.
+   Both `happywan` and `happywan-prime` use `models/happywan.md`. Preserve the
+   exact requested model ID in the task. For either model, require image-only
+   references and report video or audio inputs before writing the envelope.
    If the profile does not exist, stop instead of inventing one.
 
 ## Read only the selected guidance
@@ -85,7 +88,7 @@ to this Skill's directory,
 4. `common/style-mapping.md` only when the request contains a style term
 5. exactly one `modes/<mode>.md`: `t2va`, `i2va`, `fl2va`, or `ref2va`
 6. exactly one `templates/<scene>.md`
-7. `<REPO_PATH>/agent_skills/asset_qa/cg_video/game-cg-director/models/<model>.md`
+7. The model profile selected above
    — this Skill's own `models/`, not the repository-level `<REPO_PATH>/models/`
 
 Do not preload sibling modes or scenes. Write prompt prose in English. Preserve
@@ -120,6 +123,10 @@ direction, readable performance, and the requested endpoint.
 - If duration is absent, use `opening=10`, `cutscene=12`, `ultimate=6`, or
   `promo=10`, then apply the model limit and record the final default.
 - When the model is absent, record `model:h3` in `meta.defaults_applied`.
+- For HappyWan and HappyWan Prime, use a whole number of seconds from 2 to 45.
+  The declared aspect ratio describes the intended framing. For first-frame
+  and first/last-frame requests, supply images framed for that ratio because
+  the runner uses the provider's adaptive ratio for those modes.
 - Preserve a supplied `task_id`; otherwise create a short stable ID from the
   subject, scene, mode, and a numeric suffix.
 - Preserve a supplied integer `seed`; otherwise omit it.

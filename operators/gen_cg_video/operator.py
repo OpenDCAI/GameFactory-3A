@@ -21,6 +21,7 @@ from typing import Any, Optional
 
 from PIL import Image
 
+from common import paths
 from models.gen_cg_video.utils import VideoGenerationInput, VideoGenerationMode
 
 TASK_KIND = "cg_video"
@@ -63,8 +64,6 @@ class GenCGVideoOperator:
         if not isinstance(path_value, (str, Path)):
             raise TypeError(f"{path_key} must be a local path string")
 
-        from pipeline.common import paths
-
         path = paths.resolve_input_path(path_value)
         if not path.is_file():
             raise FileNotFoundError(f"{path_key} does not exist: {path}")
@@ -95,8 +94,6 @@ class GenCGVideoOperator:
         if isinstance(path_values, (str, Path)) or not isinstance(path_values, (list, tuple)):
             raise TypeError("reference_image_paths must be a list or tuple of paths")
 
-        from pipeline.common import paths
-
         loaded = []
         for index, value in enumerate(path_values):
             if not isinstance(value, (str, Path)):
@@ -110,18 +107,19 @@ class GenCGVideoOperator:
                 loaded.append(opened.convert("RGB").copy())
         return tuple(loaded)
 
-    def _build_request(self, inp: dict) -> VideoGenerationInput:
+    @classmethod
+    def build_request(cls, inp: dict) -> VideoGenerationInput:
         """Normalize one task dict into the existing shared model input type."""
         return VideoGenerationInput(
             mode=inp.get("mode", VideoGenerationMode.TEXT_TO_VIDEO),
             prompt=inp.get("prompt", ""),
             duration_sec=inp.get("duration_sec", 5),
             seed=inp.get("seed", 42),
-            first_frame=self._load_image_value(
+            first_frame=cls._load_image_value(
                 inp, "first_frame", "first_frame_path"
             ),
-            last_frame=self._load_image_value(inp, "last_frame", "last_frame_path"),
-            reference_images=self._load_reference_images(inp),
+            last_frame=cls._load_image_value(inp, "last_frame", "last_frame_path"),
+            reference_images=cls._load_reference_images(inp),
         )
 
     def _resolve_out_path(self, inp: dict, task_id: str) -> tuple[str, Path, Path]:
@@ -129,22 +127,21 @@ class GenCGVideoOperator:
             game_id = str(inp.get("game_id") or inp.get("game") or "")
             return game_id, self.output_dir, self.output_dir / f"{task_id}.mp4"
 
-        from pipeline.common import paths
-
         game_id = paths.infer_game_id(inp, fallback=self.default_game_id)
         task_dir = paths.task_output_dir(
             game_id, TASK_KIND, task_id, run_id=self.run_id
         )
         return game_id, task_dir, task_dir / VIDEO_FILENAME
 
-    def run(self, inp: dict) -> dict:
-        """Generate one video from a task dictionary and return artifact metadata."""
+    def run(self, inp: dict, *, request: VideoGenerationInput | None = None) -> dict:
+        """Generate one video, optionally from inputs already loaded by Serving."""
         if not isinstance(inp, dict):
             raise TypeError(f"inp must be a dict, not {type(inp).__name__}")
 
         task_id = str(inp.get("task_id", f"task_{int(time.time())}"))
         game_id, task_dir, output_path = self._resolve_out_path(inp, task_id)
-        request = self._build_request(inp)
+        if request is None:
+            request = self.build_request(inp)
 
         t0 = time.time()
         video_path = self.model.infer_and_save(
@@ -163,8 +160,6 @@ class GenCGVideoOperator:
         }
 
         if self.output_dir is None:
-            from pipeline.common import paths
-
             meta = {
                 **result,
                 "run_id": self.run_id,

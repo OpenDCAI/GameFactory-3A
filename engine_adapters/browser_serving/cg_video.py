@@ -42,6 +42,8 @@ BACKEND_ALIASES = {
     "minimax": "minimax-h3",
     "minimax-h3": "minimax-h3",
     "seedance": "seedance",
+    "happywan": "happywan",
+    "happywan-prime": "happywan",
 }
 IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 ALLOWED_OPTION_KEYS = frozenset(
@@ -255,11 +257,24 @@ class CgVideoGateway:
         # for a regeneration cannot also fork a second cached model instance.
         reuse_requested = bool(resolved_options.pop("reuse", True))
         resolved_playback = _playback(playback)
+        from models.gen_cg_video.happywan_model import resolve_happywan_checkpoint
+
+        checkpoint = resolve_happywan_checkpoint(task.get("backend"), task.get("model"))
         resolved_backend = self._resolve_backend(task, backend)
         # Validation stays ahead of every dedupe path, so an artifact is never
         # served for a task definition that no longer validates.
         self._validate_task(task, resolved_backend, resolved_options)
         self._check_cloud_policy(resolved_backend, resolved_options)
+        happywan_model = happywan_request = happywan_descriptor = None
+        if resolved_backend == "happywan":
+            from operators.gen_cg_video.operator import GenCGVideoOperator
+
+            # A browser override selects the exact checkpoint of a coherent task.
+            selected = str(backend or checkpoint).strip().lower()
+            task = {**task, "model": selected}
+            happywan_request = GenCGVideoOperator.build_request(task)
+            happywan_model = self._model_factory(resolved_backend, task, resolved_options)
+            happywan_descriptor = happywan_model.describe_request(happywan_request)
 
         idem_key = str(idempotency_key or "").strip()
         # The run id is resolved twice on purpose: `_run_id` collapses "auto" into
@@ -272,12 +287,18 @@ class CgVideoGateway:
             if not raw_run or raw_run.lower() == "auto"
             else _identity(raw_run, "run_id")
         )
+        request_token = uuid4().hex[:20]
         resolved_run = _run_id(raw_run)
+        key_options = resolved_options
+        if happywan_descriptor is not None:
+            if not pinned_run:
+                resolved_run = f"happywan_{request_token[:12]}_{resolved_run}"
+            key_options = {"cache_key": happywan_descriptor["cache_key"]}
         inflight_key = _inflight_key(
-            resolved_game, resolved_task, resolved_backend, resolved_options, pinned_run
+            resolved_game, resolved_task, resolved_backend, key_options, pinned_run
         )
 
-        request_id = f"cgreq_{uuid4().hex[:20]}"
+        request_id = f"cgreq_{request_token}"
         job = _CgVideoJob(
             request_id=request_id,
             game_id=resolved_game,
@@ -330,6 +351,7 @@ class CgVideoGateway:
                     resolved_backend,
                     resolved_options,
                     pinned_run,
+                    happywan_descriptor=happywan_descriptor,
                 )
                 if hit is not None:
                     stored_run, video_path = hit
@@ -363,12 +385,15 @@ class CgVideoGateway:
                     self._idempotency[idem_key] = request_id
                 return job.to_dict()
 
+            self._check_artifact_slot(job)
             job.inflight_key = inflight_key
             self._jobs[request_id] = job
             self._inflight[inflight_key] = request_id
             if idem_key:
                 self._idempotency[idem_key] = request_id
-        self._executor.submit(self._run, job, task, resolved_options)
+        self._executor.submit(
+            self._run, job, task, resolved_options, happywan_model, happywan_request
+        )
         return job.to_dict()
 
     def get(self, request_id: str) -> dict[str, Any]:
@@ -574,20 +599,26 @@ class CgVideoGateway:
         backend: str,
         options: Mapping[str, Any],
         run_id: str = "",
+        *,
+        happywan_descriptor: Mapping[str, Any] | None = None,
     ) -> tuple[str, Path] | None:
         """Return ``(run_id, video_path)`` of the newest matching artifact."""
 
-        current = self._asset_fingerprint(task, backend, options)
+        current = happywan_descriptor or self._asset_fingerprint(task, backend, options)
         for stored_run, video, meta in self._artifact_candidates(
             game_id, task_id, run_id
         ):
-            try:
-                data = json.loads(meta.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
+            data = _read_artifact_meta(meta)
+            if data is None:
                 continue
-            if not isinstance(data, Mapping):
-                continue
-            stored = self._stored_fingerprint(data)
+            if happywan_descriptor is not None:
+                stored = data.get("model_call")
+                if not isinstance(stored, Mapping) or not current.keys() <= stored.keys():
+                    continue
+            else:
+                if _is_happywan_artifact(data):
+                    continue
+                stored = self._stored_fingerprint(data)
             if stored is None or not _fingerprints_match(stored, current):
                 continue
             resolved = video.expanduser().resolve(strict=False)
@@ -600,21 +631,44 @@ class CgVideoGateway:
             return stored_run, resolved
         return None
 
+    def _check_artifact_slot(self, job: _CgVideoJob) -> None:
+        """Reject conflicting HappyWan writes initiated by this gateway."""
+        target = self.output_root / job.game_id / job.run_id / "assets" / TASK_KIND / job.task_id
+        happywan = job.backend == "happywan"
+        occupied = False
+        if (target / VIDEO_FILENAME).is_file():
+            occupied = happywan or _is_happywan_artifact(
+                _read_artifact_meta(target / "meta.json") or {}
+            )
+        if not occupied:
+            occupied = any(
+                (other.game_id, other.run_id, other.task_id) == (job.game_id, job.run_id, job.task_id)
+                and (happywan or other.backend == "happywan")
+                for other in (self._jobs[request_id] for request_id in self._inflight.values())
+            )
+        if occupied:
+            raise CgVideoError("CG-video run already has an artifact or active job for this task; choose a different run_id")
+
     def _run(
         self,
         job: _CgVideoJob,
         task: Mapping[str, Any],
         options: Mapping[str, Any],
+        happywan_model: Any = None,
+        happywan_request: Any = None,
     ) -> None:
         self._set_state(job, "running")
         try:
-            model = self._get_model(job.backend, task, options)
+            model = happywan_model if happywan_model is not None else self._get_model(job.backend, task, options)
             operator = self._operator_factory(
                 model,
                 run_id=job.run_id,
                 default_game_id=job.game_id,
             )
-            result = operator.run(dict(task))
+            if happywan_request is None:
+                result = operator.run(dict(task))
+            else:
+                result = operator.run(dict(task), request=happywan_request)
             raw_path = result.get("video_path") if isinstance(result, Mapping) else ""
             if not raw_path:
                 raise CgVideoError("CG-video operator returned no video_path")
@@ -642,6 +696,8 @@ class CgVideoGateway:
                 if job.inflight_key is not None:
                     self._inflight.pop(job.inflight_key, None)
                     job.inflight_key = None
+            if happywan_model is not None:
+                happywan_model.unload()
 
     def _set_state(self, job: _CgVideoJob, state: str) -> None:
         if state not in JOB_STATES:
@@ -705,6 +761,18 @@ class CgVideoGateway:
 
         opts = dict(options)
         device = str(opts.get("device") or "cuda")
+        if backend == "happywan":
+            return load_model(
+                task["model"], device=device, backend=backend,
+                timeout=float(opts.get("timeout", 1800)),
+                poll_interval=float(opts.get("poll_interval", 15)),
+                max_retries=int(opts.get("max_retries", 3)),
+                resolution=opts.get("resolution", "1080P"),
+                ratio=opts.get("ratio", task.get("aspect_ratio") or "adaptive"),
+                generate_audio=opts.get("generate_audio", True),
+                watermark=opts.get("watermark", False),
+                verbose=bool(opts.get("verbose", False)),
+            )
         if backend == "seedance":
             ckpt = resolve_ckpt(
                 backend,
@@ -827,6 +895,12 @@ class CgVideoGateway:
             raise ValueError("CG-video duration_sec must be a positive number")
         if duration <= 0:
             raise ValueError("CG-video duration_sec must be a positive number")
+        if backend == "happywan":
+            for field in ("reference_video_paths", "reference_audio_paths", "reference_videos", "reference_audio"):
+                if field in task:
+                    raise ValueError(f"HappyWan does not support {field}; provide reference images only")
+            if "cache_dir" in options:
+                raise ValueError("Set HappyWan cache_dir on the server using GAMEFACTORY3A_API_CACHE")
         if task.get("reference_video_paths") is not None:
             raise NotImplementedError(
                 "CG-video reference_video_paths are reserved for future support"
@@ -908,6 +982,10 @@ class CgVideoGateway:
         backend: str,
         options: Mapping[str, Any],
     ) -> None:
+        if backend == "happywan":
+            if not self.allow_cloud and not self.prebuilt_only:
+                raise CgVideoError("Cloud CG-video generation is disabled; enable it explicitly on the Browser Serving server")
+            return
         minimax_runtime = str(
             options.get("minimax_runtime")
             or os.environ.get("MINIMAX_H3_RUNTIME")
@@ -923,6 +1001,21 @@ class CgVideoGateway:
                 "Cloud CG-video generation is disabled; enable it explicitly "
                 "on the Browser Serving server"
             )
+
+
+def _read_artifact_meta(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _is_happywan_artifact(data: Mapping[str, Any]) -> bool:
+    call = data.get("model_call")
+    return data.get("model") == "HappyWanModel" or (
+        isinstance(call, Mapping) and call.get("provider") == "happywan"
+    )
 
 
 def _identity(value: Any, label: str) -> str:

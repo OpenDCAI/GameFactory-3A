@@ -5,8 +5,8 @@ Real-generation integration test for every task in a local JSONL file.
 
 The selected backend is loaded once, then every JSONL task is sent through the
 real gen_cg_video pipeline and each generated MP4 is verified. This is the
-single real-generation test entry point for Seedance API, MiniMax H3 API, and
-MiniMax H3 local checkpoints. The lightweight operator contract checks remain
+single real-generation test entry point for Seedance API, HappyWan API, and
+the MiniMax API and local runtimes. The lightweight operator contract checks remain
 in test/harness/.
 
 Backend selection is deliberately explicit so an agent cannot accidentally
@@ -32,6 +32,13 @@ MiniMax local checkpoint:
     MINIMAX_H3_RUNTIME=local \
     CG_VIDEO_CKPT=/path/to/MiniMax-H3 \
     CG_VIDEO_TEST_TASKS=/path/to/cg_tasks.jsonl \
+    python test/test_cg_video_gen.py
+
+HappyWan API (configure DASHSCOPE_API_KEY and the workspace first):
+    CG_VIDEO_BACKEND=happywan \
+    CG_VIDEO_CKPT=happywan-prime \
+    CG_VIDEO_TEST_TASKS=/path/to/cg_tasks.jsonl \
+    CG_VIDEO_TEST_TASK_ID=prime_cutscene \
     python test/test_cg_video_gen.py
 
 Set ``CG_VIDEO_TEST_TASK_ID`` to reproduce only one task from the JSONL.
@@ -233,6 +240,13 @@ def _preflight_tasks(
 def _backend_kwargs(backend: str, runtime: str | None) -> dict[str, Any]:
     """Mirror the real runner's model settings through documented env vars."""
     cache_dir = os.environ.get("GAMEFACTORY3A_API_CACHE")
+    if backend == "happywan":
+        return {
+            "cache_dir": cache_dir,
+            "resolution": os.environ.get("HAPPYWAN_RESOLUTION", "480P"),
+            "ratio": os.environ.get("HAPPYWAN_RATIO", "adaptive"),
+            "verbose": True,
+        }
     if backend == "seedance":
         return {
             "cache_dir": cache_dir,
@@ -275,8 +289,8 @@ class TestGenCGVideoPipeline(unittest.TestCase):
     def setUpClass(cls):
         if not BACKEND:
             raise RuntimeError(
-                "CG_VIDEO_BACKEND must be explicitly set to 'seedance' or "
-                "'minimax-h3' before running a real generation test"
+                "Set CG_VIDEO_BACKEND to 'seedance', 'minimax-h3', or 'happywan' "
+                "before running a real generation test"
             )
         if not TASKS_ENV:
             raise RuntimeError(
