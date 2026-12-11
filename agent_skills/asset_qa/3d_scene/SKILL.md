@@ -18,6 +18,7 @@ Prefer downloadable assets even when the appearance is specified, if a library
 scene already matches the requested look — generation is not a goal in itself.
 
 For curated Hugging Face assets, follow [Reusing and editing library assets](#reusing-and-editing-library-assets).
+Download only the required assets by `asset_id`. Do not download the entire dataset.
 
 Do not silently switch strategies. State which row you selected and why, and if
 the user asked for the reconstruction path outside the indoor high-fidelity case,
