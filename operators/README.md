@@ -52,19 +52,22 @@ placeholders.
 
 `ASSET_PACK` in [asset_pack.py](gen_3d_object/funcs/asset_pack.py) is the index
 for object GLBs. `SCENE_ASSETS` in [scene_assets.py](gen_3d_scene/funcs/scene_assets.py)
-indexes scenery and supporting assets for three.js. Add each curated asset to
-the catalogue that stages it.
+indexes scenery and supporting assets for three.js and the published Scene
+Library entries. Add each curated asset to the catalogue that handles it.
 
 The default Hugging Face Dataset is [czkk566/scene-library](https://huggingface.co/datasets/czkk566/scene-library).
 Set `hf.repo_id` on a catalogue entry to use a different Dataset. The default
-Dataset's `catalog/sources.jsonl` lists candidate sources. Register an asset for
-this downloader after its files are published.
+Dataset's `catalog/sources.jsonl` lists candidate sources. The published entries
+from `catalog/scenes.jsonl` are synchronized into `SCENE_ASSETS` at a pinned
+Dataset commit. Review the format, licence, attribution and any published status
+before choosing an entry.
 
 In the Dataset, place the files under
 `<category>/<type>/<asset_id>/`, for example `foreground/tree/pine_01/`.
 Include the primary file and `meta.json` with the source, licence, attribution,
-dimensions and tags. Set `sha256` to the 64-character hex digest of the primary file
-to verify it before staging. For example, get the digest with
+dimensions and tags. Record the primary file's 64-character SHA-256 in
+`meta.json` or in the catalogue entry's `hf.sha256`. The download must match
+every recorded digest. For example, get the digest with
 `(Get-FileHash -Algorithm SHA256 model.glb).Hash` in PowerShell.
 
 Example `ASSET_PACK` entry for an asset that has been published:
@@ -87,16 +90,27 @@ Example `ASSET_PACK` entry for an asset that has been published:
 
 Use the asset's actual licence, attribution and dimensions. `revision` defaults
 to `main`. Set it to a Dataset commit SHA for repeatable downloads. Scene
-catalogue entries use `kind` (`scene`, `environment` or `texture`) in place of
-`asset_type`. Supply a self-contained GLB for objects or scene geometry, or a
-supported standalone file such as an HDR for an environment. The download
-selects the asset directory, and the current stagers copy its primary file.
+catalogue entries use `kind` in place of `asset_type`. The download follows
+`hf.download_path` when specified. A file path selects the primary file and
+its `meta.json`. A directory path selects that asset directory and its
+companions. Entries that omit `download_path` select the asset directory.
 
 Install `huggingface_hub` in the environment used to run the operator, then
 request the chosen IDs. `download()` returns a path in the Hub cache. Use
 `fetch_asset_pack()` for object task outputs and optional three.js import, or
 `scene_assets.stage()` to register a scene asset in a particular three.js project.
 Set `HF_HUB_OFFLINE=1` to use the previously downloaded Hub snapshot offline.
+
+```python
+from operators.gen_3d_scene.funcs import scene_assets
+
+local_glb = scene_assets.download("lanterntown")
+```
+
+Use `scene_assets.stage()` for self-contained scene GLBs, environments and
+textures. Published web, authoring, splat and simulation files use `kind="source"`.
+`scene_assets.download()` retrieves them for their native tools and preserves
+the catalogue's `archive_entry_path` in `SCENE_ASSETS` where available.
 
 ```python
 from operators.gen_3d_object.funcs import fetch_asset_pack
