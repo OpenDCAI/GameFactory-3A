@@ -14,8 +14,8 @@ scores existing artifacts.
 > lower-level injected-model API.
 
 ```
+common/paths.py                      # shared source of truth for I/O paths
 pipeline/
-├── common/paths.py                  # single source of truth for all I/O paths
 └── assets_gen/<task>/
     ├── run.py                       # public `generate()` + Benchmark batch driver
     └── eval.py                      # Benchmark scoring only
@@ -30,7 +30,7 @@ Reference implementation: `<REPO_PATH>/pipeline/assets_gen/gen_3d_object/run.py`
 | # | Rule | Why |
 |---|------|-----|
 | R1.1 | Runs correctly **from any CWD** — prepend the repo root to `sys.path` before importing anything local. | Users invoke it as `python pipeline/.../run.py`. |
-| R1.2 | **Never build an output path.** Only `pipeline.common.paths`. | One source of truth. |
+| R1.2 | **Never build an output path.** Only `common.paths`. | One source of truth. |
 | R1.3 | `run.py` generates artifacts only; `eval.py` reads artifacts from an existing `run_id` and computes metrics only. | Clean split; evaluation never imports or triggers generation. |
 | R1.4 | Every required module-level function must exist with the exact name. `<REPO_PATH>/test/` imports them. | They are an API, not style. |
 | R1.5 | Model imports go **inside** `load_*()`, operator imports **inside** `make_operator()`. | So `--help` works without CUDA, and the smoke test can import the module. |
@@ -117,7 +117,7 @@ mixes games — it defeats the per-project layout.
 
 ## R6 — Registering a task kind
 
-`<REPO_PATH>/pipeline/common/paths.py` is the **only** registration point. Add one entry to
+`<REPO_PATH>/common/paths.py` is the **only** registration point. Add one entry to
 each of the four tables:
 
 ```python

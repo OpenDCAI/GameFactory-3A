@@ -1,0 +1,16 @@
+# Platformer
+
+- Sonny Boy (Animation)
+- Subway Surfers (Game)
+- Super Meat Boy (Game)
+- Temple Run (Game)
+- The LEGO Movie (Film)
+- The Borrowers (Novel)
+- Crash Bandicoot 4: It's About Time (Game)
+- Patema Inverted (Animated film)
+- The Cat Returns (Animated film / Manga)
+- Celeste (Game)
+- Super Mario Bros. (Game)
+- Super Mario Odyssey (Game)
+- Timun Mas (Timun Emas) (Myth / Folklore)
+- Suzume (Animated film)

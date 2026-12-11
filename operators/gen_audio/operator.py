@@ -1,11 +1,11 @@
 """
 operators/gen_audio/operator.py
 
-GenAudioOperator routes one offline asset task to either an injected dialogue
-model or an injected sound-effect model and exports a PCM16 WAV artifact.
+GenAudioOperator routes dialogue, sound effects and BGM to injected models
+and exports PCM16 WAV artifacts.
 
 Output modes:
-  * per-game: resolved by ``pipeline.common.paths`` as one directory per task
+  * per-game: resolved by ``common.paths`` as one directory per task
   * legacy:   <output_dir>/<task_id>.wav
 """
 from __future__ import annotations
@@ -15,13 +15,15 @@ import wave
 from pathlib import Path
 from typing import Any, Optional
 
+from common import paths
+
 TASK_KIND = "audio"
 AUDIO_FILENAME = "audio.wav"
-SUPPORTED_AUDIO_TYPES = ("dialogue", "sound_effect")
+SUPPORTED_AUDIO_TYPES = ("dialogue", "sound_effect", "bgm")
 
 
 class GenAudioOperator:
-    """Generate dialogue or SFX with model objects supplied by ``run.py``."""
+    """Generate dialogue, SFX or BGM with models supplied by ``run.py``."""
 
     def __init__(
         self,
@@ -30,9 +32,12 @@ class GenAudioOperator:
         output_dir: Optional[str] = None,
         run_id: str = "default",
         default_game_id: Optional[str] = None,
+        *,
+        bgm_model: Optional[Any] = None,
     ):
         self.dialogue_model = dialogue_model
         self.sound_effect_model = sound_effect_model
+        self.bgm_model = bgm_model
         self.run_id = run_id
         self.default_game_id = default_game_id
         self.output_dir = Path(output_dir) if output_dir else None
@@ -43,8 +48,6 @@ class GenAudioOperator:
         if self.output_dir is not None:
             game_id = str(inp.get("game_id") or inp.get("game") or "")
             return game_id, self.output_dir, self.output_dir / f"{task_id}.wav"
-
-        from pipeline.common import paths
 
         game_id = paths.infer_game_id(inp, fallback=self.default_game_id)
         task_dir = paths.task_output_dir(game_id, TASK_KIND, task_id, run_id=self.run_id)
@@ -85,11 +88,11 @@ class GenAudioOperator:
             wav_file.writeframes(interleaved.tobytes())
 
     def run(self, inp: dict) -> dict:
-        """Generate exactly one dialogue or sound-effect WAV from a task dict."""
-        from operators.gen_audio.funcs.generate_dialogue import generate_dialogue
-        from operators.gen_audio.funcs.generate_sound_effect import generate_sound_effect
-        from operators.gen_audio.funcs.prepare_reference_audio import prepare_reference_audio
-        from operators.gen_audio.funcs.resample_audio import resample_audio
+        """Generate one WAV from an audio task dict."""
+        from .funcs.generate_dialogue import generate_dialogue
+        from .funcs.generate_sound_effect import generate_sound_effect
+        from .funcs.prepare_reference_audio import prepare_reference_audio
+        from .funcs.resample_audio import resample_audio
 
         task_id = str(inp.get("task_id", f"task_{int(time.time())}"))
         audio_type = str(inp.get("audio_type", "sound_effect"))
@@ -103,18 +106,14 @@ class GenAudioOperator:
         reference_audio = None
         reference_path = inp.get("reference_audio_path")
         if reference_path:
-            from pipeline.common import paths
-
             reference_path = paths.resolve_input_path(reference_path)
             reference_audio = prepare_reference_audio(reference_path)
 
-        selected_model = (
-            self.dialogue_model if audio_type == "dialogue" else self.sound_effect_model
-        )
         t0 = time.time()
         if audio_type == "dialogue":
+            selected_model = self.dialogue_model
             audio_result = generate_dialogue(
-                self.dialogue_model,
+                selected_model,
                 str(inp.get("text", "")),
                 seed=seed,
                 language=str(inp.get("language", "Auto")),
@@ -124,14 +123,23 @@ class GenAudioOperator:
                 reference_audio=reference_audio,
                 reference_text=inp.get("reference_text"),
             )
-        else:
+        elif audio_type == "sound_effect":
+            selected_model = self.sound_effect_model
             audio_result = generate_sound_effect(
-                self.sound_effect_model,
+                selected_model,
                 str(inp.get("prompt", "")),
                 seed=seed,
                 duration_sec=inp.get("duration_sec"),
                 num_steps=inp.get("num_steps"),
                 cfg=inp.get("cfg"),
+            )
+        else:
+            selected_model = self.bgm_model
+            if selected_model is None:
+                raise RuntimeError("No BGM model was loaded for this AudioGen operator.")
+            audio_result = selected_model.infer(
+                prompt=str(inp.get("prompt") or ""),
+                duration_sec=inp.get("duration_sec"),
             )
         elapsed = time.time() - t0
 
@@ -158,8 +166,6 @@ class GenAudioOperator:
         }
 
         if self.output_dir is None:
-            from pipeline.common import paths
-
             paths.write_task_meta(task_dir, {
                 **result,
                 "run_id": self.run_id,

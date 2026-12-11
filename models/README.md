@@ -26,6 +26,9 @@ classification, response cache, submit → poll → download) lives in
 | `gen_image` | `SeedreamModel` | `gen_image/seedream_model.py` | cloud API | `$ARK_API_KEY` + `scripts/asset_env_setup/image/cloud_api_install.sh` |
 | `gen_image` | `SDXLTurboModel` | `gen_image/sdxl_turbo.py` | local weights | GPU; concept art only, not game output |
 | `gen_audio` | `SeedAudioModel` | `gen_audio/seed_audio_model.py` | cloud API | `$SEED_AUDIO_API_KEY` + `scripts/asset_env_setup/audio/cloud_api_install.sh`; one class serves both dialogue and SFX slots |
+| `gen_audio` | `SeedAudio15Model` | `gen_audio/seed_audio_15_model.py` | cloud API | `$ARK_API_KEY`; single-line dialogue |
+| `gen_audio` | `ElevenMusicModel` | `gen_audio/eleven_music_model.py` | cloud API | `$ELEVENLABS_API_KEY`; instrumental BGM v2.5 |
+| `gen_audio` | `ElevenLabsSFXModel` | `gen_audio/elevenlabs_sfx_model.py` | cloud API | `$ELEVENLABS_API_KEY`; sound effects v3 |
 | `gen_audio` | `Qwen3TTSModel` | `gen_audio/qwen3_tts_model.py` | local weights | `pip install -U qwen-tts`; CustomVoice / VoiceDesign / voice clone |
 | `gen_audio` | `WooshDFlowModel` | `gen_audio/woosh_model.py` | local weights | Woosh-DFlow, Woosh-AE, TextConditionerA checkpoints; weights are CC-BY-NC |
 | `gen_motion` | `PuppeteerModel` | `gen_motion/puppeteer_model.py` | external source + local weights | CUDA rigging runtime |
@@ -73,7 +76,7 @@ the scene. Only segmentation finds it.
 | `gen_3d_scene/`  | Whole-scene / world generation       | Hunyuan-WorldPlay2, FlashWorld, FantasyWorld |
 | `gen_motion/`    | Motion generation and rigging models | Puppeteer and MoMask implemented; MDM, MLD, T2M-GPT, MotionGPT are candidates |
 | `gen_cg_video/`  | Cinematic / CG video generation      | LTX-2.3, HunyuanVideo, Wan, Mochi, CogVideoX, Open-Sora, Seedance 2, Kling 3, Veo 3, Sora 2, Runway Gen-4, Hailuo, Vidu |
-| `gen_audio/`     | Character voice, dialogue, and game sound generation | Seed Audio, Qwen3-TTS, and Woosh-DFlow implemented; other speech and SFX backends are candidates |
+| `gen_audio/`     | Dialogue, game sound effects, and background music | Seed Audio 1.0/1.5, Qwen3-TTS, Woosh-DFlow, ElevenLabs SFX v3, and Eleven Music v2.5 implemented; other speech and SFX backends are candidates |
 | `reasoning/`     | LLMs / VLMs used by the pipeline     | Claude, GPT-5.5, GLM, Kimi, DeepSeek, Gemini, Qwen, Grok, Llama, Mistral |
 | `tools/`         | Utility models (depth, RMBG, seg.)   | Depth-Anything, RMBG, SAM, etc.       |
 | `unified_model/` | Composite / multimodal pipelines     | e.g., end-to-end asset+motion models  |

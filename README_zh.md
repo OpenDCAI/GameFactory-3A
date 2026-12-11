@@ -19,6 +19,8 @@
 
 > **📚 新报告：[3AGameFactory-Motion](docs/papers/GameFactory3A-Motion.md) — 面向多样化 3D 资产的智能体绑骨与可靠的复杂动作生成。更多报告即将开源，敬请期待。**
 
+> **📚 相关综述：[Coding2Anything](https://arxiv.org/abs/2612.11844)** 在游戏、具身智能与模拟章节中讨论了 3AGameFactory-GameBench，介绍代码智能体如何构建和评估可玩的游戏。[配套仓库](https://github.com/OpenDCAI/Coding2Anything)。
+
 # 3AGameFactory
 
 **3AGameFactory 让 Coding Agent 根据游戏需求生成可用于游戏构建的资产与引擎代码。**
@@ -161,13 +163,12 @@
 ```text
 1. 打开 Coding Agent，例如 Codex、Claude Code（CC）或其他兼容 Agent。
 2. cd GameFactory-3A
-3. 告诉 Agent 你的游戏需求，并要求它先阅读 agent_skills/setting_overview.md。
+3. 告诉 Agent 你的游戏需求。
 ```
 
-<p><strong><span style="color: #d1242f;">重要提示</span></strong><br>
-`agent_skills/setting_overview.md` 是使用 3AGameFactory 生成资产、玩法、UI
-和特定引擎游戏时的入口文档。它会将 Agent 路由到对应的资产 Skill 和引擎
-API 上下文。
+**重要提示：** 如果 [`EXAMPLES/prompts/`](EXAMPLES/prompts/) 下有合适的提示词示例，可以复制一份，按你的游戏需求修改后发给 Agent。
+
+Agent 可参考 [`agent_skills/setting_overview.md`](agent_skills/setting_overview.md) 查找工作流程和相关 Skill。
 
 ### 为 3AGameFactory 框架贡献代码
 

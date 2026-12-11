@@ -24,8 +24,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Iterable
 
+from common import paths
 from operators.hf_asset import asset_source_url, download_hf_asset
-from pipeline.common import paths
 
 from .asset_import import import_asset, stage_task_output
 

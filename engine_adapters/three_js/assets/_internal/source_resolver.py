@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
-from pipeline.common import paths
+from common import paths
 
 
 ASSET_TYPE_TASK_KIND = {

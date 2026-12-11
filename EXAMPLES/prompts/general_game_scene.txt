@@ -1,0 +1,8 @@
+Build and check the 3D game scene against these requirements:
+
+- Foreground scale and materials: Give foreground objects believable proportions, thickness, and detail relative to the player character and nearby objects. Match surface roughness and reflectivity to the material so that different surfaces do not all look like plastic.
+- Lighting: Keep highlights and shadows consistent with the direction of the main light. Use ambient light and contact shadows so objects look naturally grounded in the scene.
+- Camera: Keep tracking, turns, perspective changes, and obstacle avoidance smooth, without jitter, sudden jumps, or noticeable lag. Avoid clipping through geometry unless it is intentional.
+- Open environments: Make open areas as expansive as the performance budget allows. Prioritize long sightlines and a sense of depth over empty space. Use terrain, distant silhouettes, or natural obstructions to hide scene boundaries. From reachable positions, especially high ground and the edge of the playable area, rotate the camera in each supported first-, second-, or third-person view and make sure terrain cutoffs, map edges, and unfinished areas are not visible.
+- Mountains and reefs: Give these formations continuous, natural silhouettes so they look like coherent landforms. Multiple meshes are fine, but avoid visible seams, gaps, crude flat panels, and abrupt material transitions.
+- Trees: Let branches and clusters of leaves extend naturally outward from the trunk, with varied directions, layers, and gaps. Avoid perfectly spherical crowns unless the scene calls for deliberately pruned trees.

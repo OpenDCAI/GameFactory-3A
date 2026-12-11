@@ -526,6 +526,21 @@ class StubMeshyModel(_StubCloudModel):
     provider = "meshy"
 
 
+class StubHunyuan3DModel(_StubCloudModel):
+    """Mimics `models.gen_3d_object.hunyuan3d_model.Hunyuan3DModel`."""
+
+    provider = "hy3d"
+    supports_text_to_3d = True
+    default_decimation_target = None
+
+
+class StubHi3DModel(_StubCloudModel):
+    """Mimics `models.gen_3d_object.hi3d_model.Hi3DModel`."""
+
+    provider = "hi3d"
+    default_decimation_target = None
+
+
 class StubPuppeteerModel(_StubBase):
     """Mimic Puppeteer's in-memory skeleton and skinning result."""
 
@@ -1009,6 +1024,29 @@ class StubSeedAudioModel(_StubBase):
                 "sample_rate": sample_rate}
 
 
+class StubElevenLabsSFXModel(_StubBase):
+    """Mimics the 24 kHz ElevenLabs SFX waveform contract."""
+
+    def infer(self, prompt: str, seed: int = 42, duration_sec=None, **kw) -> dict:
+        self.calls.append({"op": "infer", "prompt": prompt, "duration_sec": duration_sec})
+        sample_rate = 24_000
+        samples = int(sample_rate * (duration_sec or 1.0))
+        waveform = np.zeros((1, samples), dtype=np.float32)
+        waveform[0, 0] = 0.25
+        return {"waveform": waveform, "sample_rate": sample_rate}
+
+
+class StubElevenMusicModel(_StubBase):
+    """Mimics the Eleven Music waveform contract."""
+
+    def infer(self, prompt: str, duration_sec: float) -> dict:
+        self.calls.append({"op": "infer", "prompt": prompt, "duration_sec": duration_sec})
+        sample_rate = 24_000
+        t = np.arange(int(sample_rate * duration_sec), dtype=np.float32) / sample_rate
+        waveform = (0.2 * np.sin(2.0 * np.pi * 220.0 * t)).astype(np.float32)
+        return {"waveform": waveform[None, :], "sample_rate": sample_rate}
+
+
 # ── Tool-model stubs ──────────────────────────────────────────────────────────
 
 
@@ -1107,6 +1145,8 @@ STUB_BACKENDS: dict[str, dict[str, Any]] = {
         "trellis2": StubTrellis2Model,
         "tripo": StubTripoModel,
         "meshy": StubMeshyModel,
+        "hy3d": StubHunyuan3DModel,
+        "hi3d": StubHi3DModel,
     },
     "tpose": {
         "qwen_edit": StubQwenEditModel,
@@ -1115,6 +1155,7 @@ STUB_BACKENDS: dict[str, dict[str, Any]] = {
     "3d_scene": {
         "worldmirror": StubWorldMirrorModel,
         "worldplay": StubWorldMirrorModel,
+        "hi3d": StubHi3DModel,
     },
     "cg_video": {
         "seedance": StubVideoModel,
@@ -1123,6 +1164,9 @@ STUB_BACKENDS: dict[str, dict[str, Any]] = {
     "audio": {
         "local": StubQwen3TTSModel,
         "seed_audio": StubSeedAudioModel,
+        "elevenlabs_sfx": StubElevenLabsSFXModel,
+        "seed_audio_15": StubSeedAudioModel,
+        "eleven_music": StubElevenMusicModel,
     },
 }
 
@@ -1149,17 +1193,21 @@ STUB_OPERATOR_KWARGS: dict[str, Any] = {
     # valid task; `worldmirror` alone needs the task to bring its own frames.
     "3d_scene": lambda model_key=None: {
         "model": STUB_BACKENDS["3d_scene"][model_key or "worldmirror"](),
-        "video_model": StubWorldPlayModel()},
+        "video_model": None if model_key == "hi3d" else StubWorldPlayModel(),
+        "direct_glb": model_key == "hi3d"},
     "cg_video": lambda model_key=None: {
         "model": STUB_BACKENDS["cg_video"][model_key or "seedance"]()},
     "audio": lambda model_key=None: {
         "dialogue_model": (
             StubSeedAudioModel(mode="dialogue")
-            if model_key == "seed_audio" else StubQwen3TTSModel()
+            if model_key in ("seed_audio", "seed_audio_15") else StubQwen3TTSModel()
         ),
+        "bgm_model": StubElevenMusicModel(),
         "sound_effect_model": (
             StubSeedAudioModel(mode="sound_effect")
-            if model_key == "seed_audio" else StubWooshDFlowModel()
+            if model_key == "seed_audio"
+            else STUB_BACKENDS["audio"]["elevenlabs_sfx"]()
+            if model_key == "elevenlabs_sfx" else StubWooshDFlowModel()
         ),
     },
 }

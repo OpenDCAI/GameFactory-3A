@@ -31,7 +31,7 @@ from typing import Optional
 
 import numpy as np
 
-from operators.gen_3d_scene.funcs.points_to_mesh import (
+from .points_to_mesh import (
     DEFAULT_CLOSE_HOLES,
     DEFAULT_MAX_OFFPLANE,
     DEFAULT_MAX_TILT,
@@ -39,7 +39,7 @@ from operators.gen_3d_scene.funcs.points_to_mesh import (
     _dilate,
     points_to_mesh,
 )
-from operators.gen_3d_scene.funcs.scene_mask import scene_mask
+from .scene_mask import scene_mask
 
 #: Relative depth agreement below which a reprojected pixel counts as already
 #: covered by an earlier frame. Loose enough to absorb per-view depth noise,

@@ -33,7 +33,7 @@ operator's artifact layout.
 
 | # | Rule | Why |
 |---|------|-----|
-| R1.1 | **No imports from `<REPO_PATH>/pipeline/`** except `pipeline.common.paths`, and that one **inside a method**, not at module top level. | Keeps the layer boundary; avoids import cycles. |
+| R1.1 | **No imports from `<REPO_PATH>/pipeline/`.** Use `common.paths` for shared path and task metadata helpers. | Keeps the layer boundary; avoids import cycles. |
 | R1.2 | **Never load a model.** Models arrive fully loaded via the constructor. | Lets `run.py` load once and reuse across a batch, and lets tests inject stubs. |
 | R1.3 | **No `argparse`, no env-var reading, no `sys.exit`.** | CLI belongs to `run.py`. |
 | R1.4 | **Never hardcode an output path.** Use `paths.task_output_dir(...)`. | One source of truth for the layout. |
@@ -111,7 +111,7 @@ Optional artifacts use `None`, not a missing key (see `tpose_rgb_path`).
 ## R4 — Module-level constants
 
 ```python
-TASK_KIND = "3d_object"      # must be registered in pipeline/common/paths.py
+TASK_KIND = "3d_object"      # must be registered in common/paths.py
 GLB_FILENAME = "model.glb"   # per-game-mode artifact filenames
 ```
 
@@ -165,7 +165,7 @@ Usage:
 
 ## R8 — Checklist
 
-- [ ] `TASK_KIND` set and registered in `<REPO_PATH>/pipeline/common/paths.py`
+- [ ] `TASK_KIND` set and registered in `<REPO_PATH>/common/paths.py`
 - [ ] Models injected, never loaded inside
 - [ ] `output_dir=None` → per-game layout; `output_dir="..."` → unchanged legacy behaviour
 - [ ] `run(inp: dict) -> dict` and `run_batch(...)` present

@@ -1,0 +1,5 @@
+Build a horror exploration game in Three.js that runs in a desktop browser. Deliver the source code and instructions for running it locally.
+
+First, read agent_skills/game_design/SKILL.md and follow its guidance. Pick an interesting story at random as a starting point, then use search tools to research and develop the game's story. Draw on multiple references to analyze how they build tension through level design, environmental clues, lighting and shadows, and sound. Use what you learn to design an original story background, exploration goals, core gameplay, and level progression. Then implement the game in Three.js. Do not stop at a design document or a static scene.
+
+Follow EXAMPLES/prompts/general_game_scene.txt for overall 3D scene quality. When creating or selecting models, scenes, sound effects, or other assets, consult the relevant skills under agent_skills/asset_qa as needed. Playtest the core exploration flow in a browser and verify that the game can be played from the opening through to the ending.

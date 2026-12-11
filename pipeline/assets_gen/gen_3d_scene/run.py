@@ -3,20 +3,20 @@ pipeline/assets_gen/gen_3d_scene/run.py
 
 3D scene generation demo runner.
 
-Loads a geometry model (and optionally a video world model), injects them into
-Gen3DSceneOperator, reads tasks from
+Loads the selected model(s), injects them into Gen3DSceneOperator, reads tasks from
 test_data/test_samples/3D_scene_gen_collect.jsonl (or a single game's
 scene_tasks.jsonl), and writes scene meshes grouped per game project:
 
     test_data/outputs/<game_id>/<run_id>/assets/3d_scene/<task_id>/scene.glb
 
-Two backends fill the model slot (model_require.md R6):
+Backends (model_require.md R6):
 
     --backend worldmirror   frames → mesh. Real footage, a rendered flythrough
                             or a pre-generated video.        (default, ~1.5 GB)
     --backend worldplay     image + prompt → frames → mesh. Adds Hunyuan
                             WorldPlay in front, so a scene can be invented from
                             one reference image.                      (~90 GB)
+    --backend hi3d          image → static GLB via TokenHub.
 
 The worldplay backend needs its own environment and a checkpoint layout that
 upstream's `download_models.py` does not quite produce here; see
@@ -58,7 +58,7 @@ if str(_REPO_ROOT) not in sys.path:
 # ──────────────────────────────────────────────────────────────────────────────
 
 from models.gen_3d_scene.world_play_model import DEFAULT_POSE  # noqa: E402
-from pipeline.common import paths  # noqa: E402
+from common import paths  # noqa: E402
 
 #: Registered task kind — keys into paths.TASK_* tables.
 TASK_KIND = "3d_scene"
@@ -66,6 +66,7 @@ TASK_KIND = "3d_scene"
 #: Geometry weights. HF repo id — downloads on first run.
 #: Override via env var:  export WORLDMIRROR_CKPT=/your/local/path
 DEFAULT_CKPT = "tencent/HunyuanWorld-Mirror"
+DEFAULT_HI3D_RESOLUTION = "2048master"
 DEFAULT_TASKS = paths.collect_jsonl(TASK_KIND)
 
 #: HunyuanVideo-1.5 base weights, `worldplay` backend only. Unlike every other
@@ -86,6 +87,7 @@ ACTION_CKPTS = {
 BACKENDS: dict[str, tuple[str, str]] = {
     "worldmirror": (DEFAULT_CKPT, "WORLDMIRROR_CKPT"),
     "worldplay": (DEFAULT_CKPT, "WORLDMIRROR_CKPT"),
+    "hi3d": ("hi3d-3.0", "HI3D_MODEL"),
 }
 
 
@@ -106,20 +108,26 @@ def load_model(
     Load the geometry model, and the video model when the backend needs one (R2.1).
 
     Args:
-        ckpt: Weights path / HF repo id for the geometry model.
+        ckpt: Geometry weights path / HF repo id or Hi3D model ID.
         device: "cuda" or "cpu". CPU works but is impractically slow.
         backend: One of `BACKENDS`.
         target_size: Geometry model input resolution; multiple of 14.
-        **backend_kwargs: `worldplay` only — `worldplay_ckpt`, `action_ckpt`,
-            `repo_path`, `model_type`, `offloading`.
+        **backend_kwargs: Options for the WorldPlay or Hi3D model.
 
     Returns:
-        `(model, video_model)`. `video_model` is None for `worldmirror`.
+        `(model, video_model)`. Only `worldplay` uses a video model.
     """
-    from models.gen_3d_scene import WorldMirrorModel
-
     if backend not in BACKENDS:
         raise ValueError(f"Unknown backend {backend!r}. Known: {sorted(BACKENDS)}")
+
+    if backend == "hi3d":
+        from models.gen_3d_object import Hi3DModel
+
+        backend_kwargs.setdefault("resolution", DEFAULT_HI3D_RESOLUTION)
+        print(f"[run] Using Hi3DModel (cloud API), model={ckpt}")
+        return Hi3DModel(model_path=ckpt, device=device, **backend_kwargs), None
+
+    from models.gen_3d_scene import WorldMirrorModel
 
     if backend == "worldplay":
         # Before the geometry weights, so a missing checkout does not cost a load.
@@ -161,6 +169,7 @@ def make_operator(
     output_dir: str | None = None,
     run_id: str = paths.DEFAULT_RUN_ID,
     default_game_id: str | None = None,
+    direct_glb: bool = False,
 ):
     """
     Build the operator.
@@ -177,6 +186,7 @@ def make_operator(
         output_dir=output_dir,
         run_id=run_id,
         default_game_id=default_game_id,
+        direct_glb=direct_glb,
     )
 
 
@@ -205,9 +215,10 @@ def run_from_jsonl(
         )
         print(f"[run] game={game_id}  task_id={task.get('task_id', '?')}  source={source}")
         result = generate(task, operator)
+        frame_info = f" from {result['num_frames']} frames" if result["num_frames"] else ""
         print(
             f"       → glb={result['glb_path']}  "
-            f"{result['num_faces']} faces from {result['num_frames']} frames  "
+            f"{result['num_faces']} faces{frame_info}  "
             f"({result['elapsed_sec']}s)"
         )
         results.append(result)
@@ -218,9 +229,17 @@ def main():
     parser = argparse.ArgumentParser(description="Run 3D scene generation.")
     parser.add_argument("--backend", default=os.environ.get("AAAGF_SCENE_BACKEND", "worldmirror"),
                         choices=sorted(BACKENDS),
-                        help="worldmirror: frames → mesh. worldplay: also invent the frames")
+                        help="worldmirror: frames → mesh; worldplay: also invent the frames; "
+                             "hi3d: single image → static GLB")
     parser.add_argument("--ckpt", default=None,
-                        help="Geometry weights. Precedence: this flag > $WORLDMIRROR_CKPT > default")
+                        help="Geometry weights or Hi3D model ID. Precedence: CLI > env > default")
+    parser.add_argument("--hi3d-resolution", default=DEFAULT_HI3D_RESOLUTION,
+                        choices=("2048quality", "2048master"),
+                        help="Hi3D generation mode (default: %(default)s)")
+    parser.add_argument("--cache-dir", default=os.environ.get("AAAGF_API_CACHE"),
+                        help="Hi3D response cache and task recovery directory")
+    parser.add_argument("--timeout", type=int, default=3600,
+                        help="Seconds to wait for a Hi3D task")
     parser.add_argument("--worldplay-ckpt", default=DEFAULT_WORLDPLAY_CKPT,
                         help="Assembled HunyuanVideo-1.5 directory, or $WORLDPLAY_CKPT. "
                              "Must be local; see WorldPlayModel.check_model_path")
@@ -277,7 +296,7 @@ def main():
     parser.add_argument("--video", default=None, help="Path to a single video (demo mode)")
     parser.add_argument("--frames-dir", default=None, help="Directory of frames (demo mode)")
     parser.add_argument("--image", default=None,
-                        help="Reference image (demo mode; needs --backend worldplay)")
+                        help="Reference image (demo mode)")
     parser.add_argument("--prompt", default="", help="Scene description (worldplay backend)")
     parser.add_argument("--pose", default=DEFAULT_POSE,
                         help="Camera trajectory in WorldPlay's action DSL. It also "
@@ -292,8 +311,14 @@ def main():
     run_id = paths.new_run_id() if args.run_id == "auto" else args.run_id
     ckpt = resolve_ckpt(args.backend, args.ckpt)
 
+    direct_glb = args.backend == "hi3d"
     backend_kwargs = {}
-    if args.backend == "worldplay":
+    if direct_glb:
+        if args.video or args.frames_dir or (args.prompt and not args.image):
+            parser.error("Hi3D requires --image or image-based scene tasks")
+        backend_kwargs = {"resolution": args.hi3d_resolution, "cache_dir": args.cache_dir,
+                          "timeout": args.timeout, "verbose": True}
+    elif args.backend == "worldplay":
         backend_kwargs = {
             "worldplay_ckpt": args.worldplay_ckpt,
             "action_ckpt": args.action_ckpt or ACTION_CKPTS[args.few_step],
@@ -305,10 +330,10 @@ def main():
 
     model, video_model = load_model(ckpt, device=args.device, backend=args.backend,
                                     target_size=args.target_size, **backend_kwargs)
-    sky_model = None if args.no_sky_removal else load_sky_model(args.skyseg_ckpt)
+    sky_model = None if direct_glb or args.no_sky_removal else load_sky_model(args.skyseg_ckpt)
     operator = make_operator(model, video_model=video_model, sky_model=sky_model,
                              output_dir=args.out_dir, run_id=run_id,
-                             default_game_id=args.game)
+                             default_game_id=args.game, direct_glb=direct_glb)
 
     mesh_options = {
         "max_offplane": args.max_offplane,
