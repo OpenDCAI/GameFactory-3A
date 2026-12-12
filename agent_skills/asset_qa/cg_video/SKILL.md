@@ -392,9 +392,15 @@ python test/harness/smoke.py --kind cg_video --backend minimax-h3
 python test/harness/smoke.py --kind cg_video --backend happywan
 ```
 
-Use `<REPO_PATH>/test/test_cg_video_gen.py` for real API or local checkpoint generation only
-after explicitly selecting backend, runtime, task file, output directory, and
-cache. A paid Seedance example:
+`test/test_cg_video_gen.py` includes offline HappyWan tests and an opt-in
+generation test. To run only the offline tests with mocked HTTP requests:
+
+```bash
+python -m unittest test.test_cg_video_gen.TestHappyWanOffline
+```
+
+For real API or local checkpoint generation, explicitly select the backend,
+runtime, task file, output directory, and cache. A paid Seedance example:
 
 ```bash
 export ARK_API_KEY="your-api-key"
@@ -405,7 +411,7 @@ export GAMEFACTORY3A_API_CACHE=/absolute/path/to/api_cache
 python test/test_cg_video_gen.py
 ```
 
-The test validates tasks before contacting a provider. Set
+The generation test validates tasks before contacting a provider. Set
 `CG_VIDEO_TEST_TASK_ID=<task_id>` to reproduce one row. Do not enable paid tests
 in CI or run all modes just to validate a code change.
 
