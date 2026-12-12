@@ -92,22 +92,6 @@ def make_operator(
 
 def generate(inp: dict, operator) -> dict:
     """Generate one task through the public operator entry point."""
-    from models.gen_cg_video.happywan_model import MODELS, resolve_happywan_checkpoint
-
-    selected = getattr(getattr(operator, "model", None), "model_path", None)
-    declared = resolve_happywan_checkpoint(
-        inp.get("backend"), inp.get("model"), default=selected if selected in MODELS else "happywan",
-    )
-    if selected in MODELS or declared is not None:
-        for field in ("reference_video_paths", "reference_audio_paths", "reference_videos", "reference_audio"):
-            if field in inp:
-                raise ValueError(f"HappyWan does not support {field}; provide reference images only")
-        if (selected not in MODELS or (declared is not None and selected != declared)
-                or (declared is None and inp.get("model"))):
-            raise ValueError(
-                f"Task {inp.get('task_id')!r} requires its declared HappyWan model. "
-                "Select --backend happywan --ckpt <task.model>."
-            )
     return operator.run(inp)
 
 

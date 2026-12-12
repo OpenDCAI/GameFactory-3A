@@ -103,8 +103,9 @@ ignores the remaining directing metadata. Do not weaken the task row because
 one backend supports fewer inputs. Preserve existing JSONL rows and replace a
 matching `task_id` only for an explicit revision.
 
-The Runner selects model and aspect ratio per process. Invoke one task at a time
-when a JSONL contains mixed execution configurations:
+The Runner selects model and aspect ratio per process. It does not check the
+JSONL `model` or `backend` against the selected model. For mixed tasks, use
+`--task-id` and match the flags below to each row before a paid run:
 
 | Envelope model | Runner selection |
 |---|---|
@@ -128,10 +129,11 @@ python pipeline/assets_gen/gen_cg_video/run.py \
   <backend-and-format-options>
 ```
 
-For either HappyWan checkpoint, use `reference_image_paths` only. Director,
-Runner and Browser Serving reject reference video and audio fields. The pipeline
-produces one `video.mp4` per task; assembling several clips into one edited
-master is a separate post-production step.
+For either HappyWan checkpoint, use `reference_image_paths` only. Director and
+Browser Serving reject video and audio references. The CLI ignores those fields.
+
+The pipeline produces one `video.mp4` per task; assembling several clips into
+one edited master is a separate post-production step.
 
 ## Shared modes
 

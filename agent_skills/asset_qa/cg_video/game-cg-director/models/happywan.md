@@ -23,7 +23,7 @@ output controls in the task or runner options.
 - In reference mode, `Image 1` is the first item in `reference_image_paths`,
   `Image 2` is the second, and so on. Preserve path order and use those labels
   in the prompt to bind each input to a subject, prop, or visual attribute.
-  Supply up to 50 images. Video and audio reference fields are rejected.
+  Supply up to 50 images. The Director rejects video and audio references.
 - Each image needs 240–8000 pixels per side, at most an 8:1 aspect ratio, and a
   PNG representation no larger than 30 MB. Use small images for inline upload.
   Plan endpoint frames in the intended framing because the API uses adaptive
