@@ -52,9 +52,20 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import sys
 import urllib.request
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any, Iterable
+
+if __name__ == "__main__" and not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
+from operators.hf_asset import (
+    asset_source_url,
+    download_hf_asset,
+    load_catalog,
+    merge_catalog,
+)
 
 # ── upstreams ────────────────────────────────────────────────────────────────
 
@@ -86,8 +97,13 @@ GAME_IDS: tuple[str, ...] = (
 #   environment -> public/assets/environments/  type=environment
 #   texture     -> public/assets/textures/      type=texture
 #   scene       -> public/assets/imported/scenes/ type=scene
+#   source      -> download to the cache for use in its native format
 #
 # ``games`` is the default staging set; ``fetch_scene_assets`` narrows it.
+#
+# The built-in URL entries live here. Hugging Face Scene Library samples are
+# registered one per line in ``scene_catalog.json`` and merged in below; they
+# have no ``games`` and are staged only when requested by ID.
 
 SCENE_ASSETS: dict[str, dict[str, Any]] = {
     # ── image-based lighting ────────────────────────────────────────────
@@ -259,6 +275,72 @@ SCENE_ASSETS: dict[str, dict[str, Any]] = {
     },
 }
 
+#: One row per Hugging Face Scene Library sample, grouped by category.
+SCENE_CATALOG_PATH = Path(__file__).with_name("scene_catalog.json")
+
+_SCENE_ROW_REQUIRED = {
+    "title": str,
+    "kind": str,
+    "format": str,
+    "delivery_type": str,
+    "source_id": str,
+    "filename": str,
+    "revision": str,
+    "sha256": str,
+    "licence": str,
+    "attribution": str,
+}
+_SCENE_ROW_OPTIONAL = {
+    "repo_id": str,
+    "scope": str,
+    "archive_entry_path": str,
+    "status": str,
+}
+
+
+def _scene_entry(category: str, row: dict[str, Any]) -> dict[str, Any]:
+    """Expand one catalogue row; the Hub path is scenes/<category>/<id>."""
+
+    asset_id = row["id"]
+    if row["kind"] not in ("scene", "source"):
+        raise ValueError(f"{asset_id}: Hugging Face scenes use kind 'scene' or 'source'")
+    scope = row.get("scope", "directory")
+    if scope not in ("directory", "file"):
+        raise ValueError(f"{asset_id}: scope must be 'directory' or 'file'")
+    directory = f"scenes/{category}/{asset_id}"
+    source = {
+        "directory": directory,
+        "filename": row["filename"],
+        "download_path": f"{directory}/{row['filename']}" if scope == "file" else f"{directory}/",
+        "revision": row["revision"],
+        "sha256": row["sha256"],
+    }
+    if "repo_id" in row:
+        source["repo_id"] = row["repo_id"]
+    entry = {
+        "kind": row["kind"],
+        "title": row["title"],
+        "format": row["format"],
+        "category": category,
+        "delivery_type": row["delivery_type"],
+        "source_id": row["source_id"],
+        "hf": source,
+        "licence": row["licence"],
+        "attribution": row["attribution"],
+        "tags": (category,),
+    }
+    for key in ("archive_entry_path", "status"):
+        if key in row:
+            entry[key] = row[key]
+    return entry
+
+
+merge_catalog(
+    SCENE_ASSETS,
+    load_catalog(SCENE_CATALOG_PATH, _SCENE_ROW_REQUIRED, _SCENE_ROW_OPTIONAL, _scene_entry),
+    SCENE_CATALOG_PATH.name,
+)
+
 
 # ── cache and download ───────────────────────────────────────────────────────
 
@@ -272,6 +354,12 @@ def download(asset_id: str, cache_dir: Path | None = None) -> Path:
 
     entry = SCENE_ASSETS[asset_id]
     directory = Path(cache_dir or CACHE_DIR)
+    if "hf" in entry:
+        source = entry["hf"]
+        if entry["kind"] == "scene" and Path(source["filename"]).suffix.lower() != ".glb":
+            raise ValueError(f"{asset_id}: the primary scene file must be a GLB")
+        return download_hf_asset(asset_id, source, directory)
+
     directory.mkdir(parents=True, exist_ok=True)
     target = directory / entry["url"].rsplit("/", 1)[-1]
     if target.is_file() and target.stat().st_size > 0:
@@ -346,8 +434,18 @@ def stage(
 
     entry = SCENE_ASSETS[asset_id]
     kind = entry["kind"]
+    if kind == "source":
+        raise ValueError(f"{asset_id}: {entry['format']} is download-only. Use download(asset_id).")
     subdir, manifest_type = _PLACEMENT[kind]
     source = download(asset_id, cache_dir)
+    representation = entry.get("representation") or _REPRESENTATION_BY_SUFFIX[
+        source.suffix.lower()
+    ]
+
+    is_hf = "hf" in entry
+    if is_hf:
+        # Curated directories can each contain a file named model.glb.
+        subdir = f"{subdir}/{asset_id}"
 
     assets_root = Path(project_dir) / "public" / "assets"
     destination = assets_root / subdir / source.name
@@ -358,10 +456,7 @@ def stage(
     url = "/assets/" + str(destination.relative_to(assets_root)).replace(
         "\\", "/"
     )
-    representation = entry.get("representation") or _REPRESENTATION_BY_SUFFIX[
-        source.suffix.lower()
-    ]
-    artifact_id = _artifact_id(asset_id, url)
+    artifact_id = _artifact_id(asset_id, f"/assets/{subdir}/" if is_hf else url)
 
     manifest_path = assets_root / "manifest.json"
     manifest = (
@@ -391,24 +486,25 @@ def stage(
         "category": kind,
         "class": "Scene" if kind == "scene" else "Texture",
         "licence": entry["licence"],
-        "notes": entry["notes"],
+        "notes": entry.get("notes", ""),
         "package_id": asset_id,
         "representation": representation,
-        "source_url": entry["url"],
+        "source_url": asset_source_url(entry),
         "type": manifest_type,
         "url": url,
     }
     if entry.get("sun"):
         record["sun"] = dict(entry["sun"])
     if kind == "scene":
+        forward_axis = entry.get("forward_axis", "" if is_hf else "+z")
         record["orientation"] = {
-            "forward_axis": entry.get("forward_axis", "+z"),
+            "forward_axis": forward_axis,
             "runtime_forward_axis": "-z",
-            "runtime_yaw_degrees": 180.0,
+            "runtime_yaw_degrees": 180.0 if forward_axis else 0.0,
             "scale_hint_metres": float(entry.get("height_metres") or 0) or None,
             "up_axis": "+y",
-            "verified_by": "declared",
-            "notes": entry["notes"],
+            "verified_by": "declared" if forward_axis else "",
+            "notes": record["notes"],
         }
     manifest.setdefault("assets", {})[artifact_id] = record
     manifest_path.write_text(
@@ -435,9 +531,8 @@ def fetch_scene_assets(
     """Download the catalogue and stage it into every matching project.
 
     ``games`` and ``assets`` both narrow the work; empty means "the
-    catalogue default". Every generated project of a game is staged, not
-    just the newest, because a stale run that still builds is a run
-    somebody will open.
+    catalogue default" for URL entries. Hugging Face entries require
+    explicit assets and games. Every generated project of a game is staged.
     """
 
     wanted_games = set(games)
@@ -448,26 +543,35 @@ def fetch_scene_assets(
             f"unknown scene assets {sorted(unknown)}; "
             f"catalogue has {sorted(SCENE_ASSETS)}"
         )
+    download_only = sorted(
+        asset_id for asset_id in wanted_assets if SCENE_ASSETS[asset_id]["kind"] == "source"
+    )
+    if download_only:
+        raise ValueError(f"Download-only scene assets {download_only}. Use download(asset_id).")
     unknown_games = wanted_games - set(GAME_IDS)
-    if unknown_games:
+    wants_hf = any("hf" in SCENE_ASSETS[asset_id] for asset_id in wanted_assets)
+    if unknown_games and not wants_hf:
         raise KeyError(
             f"unknown games {sorted(unknown_games)}; expected {list(GAME_IDS)}"
         )
+    if wants_hf and not wanted_games:
+        raise ValueError("Specify games to stage Hugging Face scene assets")
 
     results: list[dict[str, Any]] = []
     for asset_id, entry in SCENE_ASSETS.items():
         if wanted_assets and asset_id not in wanted_assets:
             continue
-        targets: Sequence[str] = [
-            game
-            for game in (entry["games"] or ())
-            if not wanted_games or game in wanted_games
-        ]
-        # An explicitly requested asset is staged even when the catalogue
-        # lists no default game for it — that is what makes the optional
-        # entries (quarry HDRI, Tokyo diorama) reachable without an edit.
-        if wanted_assets and wanted_games and not targets:
+        if wants_hf:
             targets = sorted(wanted_games)
+        elif "hf" in entry:
+            continue
+        else:
+            targets = [
+                game for game in (entry["games"] or ())
+                if not wanted_games or game in wanted_games
+            ]
+            if wanted_assets and wanted_games and not targets:
+                targets = sorted(wanted_games)
         for game_id in targets:
             for project_dir in find_projects(game_id, output_root):
                 record = stage(project_dir, asset_id, cache_dir=cache_dir)

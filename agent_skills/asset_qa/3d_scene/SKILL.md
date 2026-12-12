@@ -18,9 +18,45 @@ Ask first: **did the user specify the scene's 3D appearance?**
 Prefer downloadable assets even when the appearance is specified, if a library
 scene already matches the requested look — generation is not a goal in itself.
 
+For curated Hugging Face assets, follow [Reusing and editing library assets](#reusing-and-editing-library-assets).
+Download only the required assets by `asset_id`. Do not download the entire dataset.
+
 Do not silently switch strategies. State which row you selected and why, and if
 the user asked for the reconstruction path outside the indoor high-fidelity case,
 say that it is the unstable route before spending time on it.
+
+### Reusing and editing library assets
+
+1. **Select by role and requirements.** Search
+   [`scene_catalog.json`](../../../operators/gen_3d_scene/funcs/scene_catalog.json)
+   for Hugging Face scenes: it lists one sample per line under its category.
+   Built-in environments, textures and sprites are in `SCENE_ASSETS`, and
+   objects are in `ASSET_PACK`. Match the category and title to the requested
+   look, then check the format, `kind`, licence and intended use. Only
+   `kind: "scene"` GLBs can be staged in three.js; `kind: "source"` entries are
+   download-only. If the registered entries do not cover the request, read
+   `catalog/scenes.jsonl` from the `czkk566/scene-library` Hugging Face Dataset.
+   Use the chosen ID to identify the asset and record why it fits. The
+   catalogue only indexes assets; it does not download them and is not the
+   game project's `manifest.json`.
+2. **Fetch that asset.** Use the [operator download and import functions](../../../operators/README.md#reusable-assets-from-hugging-face)
+   for registered entries. For a scene found only in the HF catalogue, fix the
+   Dataset revision to the commit used to read the catalogue and call
+   `hf_hub_download` with `repo_type="dataset"` and `filename=entry_path` at that
+   revision. Use `download_path` to locate any required companion files and
+   preserve their relative paths. Compare the primary file's SHA-256 with the
+   catalogue or `meta.json` when supplied. Record the source, revision, ID,
+   licence and attribution with the local file path.
+3. **Compose in the game project.** Load the verified GLB from project-local
+   files. Use the [three.js composition helpers](../../engine_context/three_js_api.md#7-scene-composition-and-reusable-layout-helpers)
+   when working in that engine. Keep the environment and each prop as separate
+   instances. Give each instance an ID, source asset reference, position,
+   rotation and scale in the project's layout or scene code. Change one
+   instance's transform to edit its placement while preserving shared meshes.
+4. **Check it in the engine.** Inspect grounding, proportions, orientation and
+   overlaps from the player camera. For interactive scenes, walk the route and
+   check that collision and interaction positions agree with the visible props
+   after any edit.
 
 ### If the user is unhappy with scene consistency
 
