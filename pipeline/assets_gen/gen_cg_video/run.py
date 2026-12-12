@@ -1,8 +1,7 @@
 """
 pipeline/assets_gen/gen_cg_video/run.py
 
-CG video generation runner. Seedance and the hybrid MiniMax H3 backend fill the
-same model slot without changing the operator or task schema.
+CG video generation runner using a shared operator for all backends.
 """
 from __future__ import annotations
 
@@ -25,6 +24,7 @@ DEFAULT_TASKS = paths.collect_jsonl(TASK_KIND)
 BACKENDS: dict[str, tuple[str, str]] = {
     "seedance": (DEFAULT_CKPT, "SEEDANCE_MODEL"),
     "minimax-h3": ("MiniMax-Hailuo-2.3", "MINIMAX_VIDEO_MODEL"),
+    "happywan": ("happywan", "HAPPYWAN_MODEL"),
 }
 
 
@@ -66,6 +66,10 @@ def load_model(
             f"model={model.model_path}"
         )
         return model
+    if backend == "happywan":
+        from models.gen_cg_video import HappyWanModel
+
+        return HappyWanModel(model_path=ckpt, device=device, **backend_kwargs)
     raise ValueError(f"Unknown backend {backend!r}. Known: {sorted(BACKENDS)}")
 
 
@@ -143,14 +147,16 @@ def main() -> None:
         help="Reuse identical billed requests without network traffic",
     )
     parser.add_argument("--timeout", type=int, default=1800)
-    parser.add_argument("--poll-interval", type=float, default=3.0)
+    parser.add_argument("--poll-interval", type=float, default=None)
     parser.add_argument("--max-retries", type=int, default=3)
     parser.add_argument(
         "--resolution",
         default=None,
-        help="Cloud output resolution; defaults to 720p (Seedance) or 768P (MiniMax)",
+        help="Cloud output resolution; defaults to 720p (Seedance), 768P (MiniMax), or 1080P (HappyWan)",
     )
-    parser.add_argument("--ratio", default="16:9")
+    parser.add_argument("--ratio", default=None, help="Cloud aspect ratio (Seedance: 16:9, HappyWan: adaptive)")
+    parser.add_argument("--happywan-workspace-id", default=None, help="Overrides HAPPYWAN_WORKSPACE_ID")
+    parser.add_argument("--happywan-region", default=None, help="Overrides HAPPYWAN_REGION (default: cn-beijing)")
     parser.add_argument(
         "--generate-audio",
         action=argparse.BooleanOptionalAction,
@@ -279,10 +285,24 @@ def main() -> None:
         backend_kwargs = {
             "cache_dir": args.cache_dir,
             "timeout": args.timeout,
-            "poll_interval": args.poll_interval,
+            "poll_interval": args.poll_interval if args.poll_interval is not None else 3.0,
             "max_retries": args.max_retries,
             "resolution": args.resolution or "720p",
-            "ratio": args.ratio,
+            "ratio": args.ratio if args.ratio is not None else "16:9",
+            "generate_audio": args.generate_audio,
+            "watermark": args.watermark,
+            "verbose": True,
+        }
+    elif args.backend == "happywan":
+        backend_kwargs = {
+            "workspace_id": args.happywan_workspace_id,
+            "region": args.happywan_region,
+            "cache_dir": args.cache_dir,
+            "timeout": args.timeout,
+            "poll_interval": 15.0 if args.poll_interval is None else args.poll_interval,
+            "max_retries": args.max_retries,
+            "resolution": args.resolution or "1080P",
+            "ratio": "adaptive" if args.ratio is None else args.ratio,
             "generate_audio": args.generate_audio,
             "watermark": args.watermark,
             "verbose": True,
@@ -303,7 +323,7 @@ def main() -> None:
             "ref_image_size": args.ref_image_size,
             "cache_dir": args.cache_dir,
             "timeout": args.timeout,
-            "poll_interval": args.poll_interval,
+            "poll_interval": 3.0 if args.poll_interval is None else args.poll_interval,
             "max_retries": args.max_retries,
             "resolution": args.resolution or "768P",
             "prompt_optimizer": args.prompt_optimizer,

@@ -85,9 +85,11 @@ class PendingTaskStore:
         except (OSError, ValueError) as exc:
             raise self._error("Cannot read accepted-task checkpoint") from exc
         if (not isinstance(record, dict) or record.get("version") != 1
-                or record.get("scope") != self.key
-                or not isinstance(record.get("task_id"), str)
-                or not record["task_id"].strip()):
+                or record.get("scope") != self.key):
+            raise self._error("Invalid accepted-task checkpoint")
+        if record.get("submission_uncertain") is True:
+            raise self._error("The paid submission may have been accepted without a task ID")
+        if not isinstance(record.get("task_id"), str) or not record["task_id"].strip():
             raise self._error("Invalid accepted-task checkpoint")
         task_id = record["task_id"]
         if record.get("terminal_status"):
@@ -101,6 +103,14 @@ class PendingTaskStore:
     def mark_terminal(self, task_id: str, status: str) -> CloudTaskFailed:
         self.save(task_id, terminal_status=status)
         return self._terminal_error(task_id, status)
+
+    def begin_submission(self) -> None:
+        """Record a paid dispatch before sending it, in case its reply is lost."""
+        record = {"version": 1, "scope": self.key, "submission_uncertain": True}
+        try:
+            _atomic_write(self.path, json.dumps(record).encode("utf-8"))
+        except OSError as exc:
+            raise self._error("Could not record the paid submission before dispatch") from exc
 
     def save(self, task_id: str, *, terminal_status: str | None = None) -> None:
         record = {"version": 1, "scope": self.key, "task_id": task_id,

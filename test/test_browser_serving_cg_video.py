@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import contextlib
+from importlib.util import find_spec
 import json
 import os
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -408,6 +410,211 @@ class CgVideoReuseTests(unittest.TestCase):
         gateway._artifacts.clear()
         self.assertTrue(gateway.media_path(artifact).is_file())
         self.assertTrue((task_dir / "video.mp4").is_file())
+
+
+class HappyWanBrowserServingTests(unittest.TestCase):
+    def setUp(self):
+        import requests
+
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.outputs = self.root / "outputs"
+        self.enterContext(mock.patch.object(paths, "TEST_SAMPLES_ROOT", self.root / "samples"))
+        self.enterContext(mock.patch.object(paths, "OUTPUT_ROOT", self.outputs))
+        self.enterContext(mock.patch.dict(os.environ, {
+            "DASHSCOPE_API_KEY": "fixture-key", "HAPPYWAN_WORKSPACE_ID": "llm-fixture",
+            "HAPPYWAN_REGION": "cn-beijing", "GAMEFACTORY3A_API_CACHE": str(self.root / "cache"),
+        }))
+        self.submissions = []
+        self.pause_submit = None
+        self.enterContext(mock.patch.object(requests.Session, "request", autospec=True, side_effect=self.respond))
+        self.write_task()
+
+    def respond(self, session, method, url, **kwargs):
+        import requests
+
+        response = requests.Response()
+        response.status_code = 200
+        if method == "POST":
+            payload = kwargs["json"]
+            self.submissions.append(payload)
+            task_id = f"fixture-{len(self.submissions)}"
+            if self.pause_submit is not None:
+                self.pause_submit.wait(5)
+            response._content = json.dumps({"output": {"task_id": task_id}}).encode()
+        elif url.startswith("https://media.example/"):
+            self.assertNotIn("Authorization", session.headers)
+            response._content = b"\x00\x00\x00\x18ftypmp42" + url.rsplit("/", 1)[-1].encode()
+        else:
+            self.assertTrue(url.startswith("https://llm-fixture.cn-beijing.maas.aliyuncs.com/api/v1/tasks/"))
+            response._content = json.dumps({"output": {
+                "task_status": "SUCCEEDED", "video_url": "https://media.example/" + url.rsplit("/", 1)[-1],
+            }}).encode()
+        return response
+
+    def write_task(self, **overrides):
+        target = paths.task_jsonl("game_demo", "cg_video")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        row = {"game_id": "game_demo", "task_id": "opening_001", "model": "happywan", "mode": "text_to_video",
+               "duration_sec": 2, "aspect_ratio": "16:9", "prompt": "The gates open.", **overrides}
+        target.write_text(json.dumps(row) + "\n")
+
+    def gateway(self, **options):
+        from engine_adapters.browser_serving.cg_video import CgVideoGateway
+
+        gateway = CgVideoGateway(output_root=self.outputs, **{"allow_cloud": True, **options})
+        self.addCleanup(gateway.close)
+        return gateway
+
+    def submit(self, gateway, **kwargs):
+        return gateway.submit(game_id="game_demo", task_id="opening_001", **kwargs)
+
+    def ready(self, gateway, **kwargs):
+        job = self.submit(gateway, **kwargs)
+        job = CgVideoReuseTests._wait(gateway, job["request_id"])
+        self.assertEqual(job["status"], "ready", job.get("error"))
+        return job
+
+    def test_task_fields_resolve_coherently_and_allow_explicit_browser_override(self):
+        gateway = self.gateway()
+        self.write_task(backend="happywan", model="happywan-prime")
+        self.ready(gateway)
+        self.ready(gateway, backend="happywan")
+        self.write_task(backend="happywan-prime", model="happywan")
+        for override in ("", "happywan-prime"):
+            with self.assertRaisesRegex(ValueError, "Conflicting HappyWan"):
+                self.submit(gateway, backend=override)
+        self.assertEqual([payload["model"] for payload in self.submissions], ["happywan-prime", "happywan"])
+
+    def test_model_routing_and_idempotency_keep_artifacts_distinct(self):
+        gateway = self.gateway(max_workers=2)
+        self.write_task(model="happywan-prime")
+        prime = self.ready(gateway, idempotency_key="same-trigger")
+        for overrides in ({"backend": "happywan"}, {"options": {"ratio": "4:3"}}, {"options": {"reuse": False}}):
+            with self.subTest(overrides=overrides):
+                repeat = self.submit(gateway, idempotency_key="same-trigger", **overrides)
+                self.assertEqual(repeat["request_id"], prime["request_id"])
+        self.assertEqual(len(self.submissions), 1)
+
+        standard = self.ready(gateway, backend="happywan", idempotency_key="standard-trigger")
+        changed = self.ready(gateway, backend="happywan", idempotency_key="changed-trigger", options={"ratio": "4:3"})
+        self.assertEqual([data["model"] for data in self.submissions], ["happywan-prime", "happywan", "happywan"])
+        self.assertNotEqual(prime["run_id"], standard["run_id"])
+        prime_id, standard_id = prime["video"]["artifact_id"], standard["video"]["artifact_id"]
+        self.assertNotEqual(prime_id, standard_id)
+        self.assertNotEqual(changed["video"]["artifact_id"], standard_id)
+        self.assertNotEqual(gateway.media_path(prime_id).read_bytes(), gateway.media_path(standard_id).read_bytes())
+        self.assertEqual(self.ready(gateway, backend="happywan")["video"]["artifact_id"], standard_id)
+        self.assertEqual(self.ready(gateway)["video"]["artifact_id"], prime_id)
+
+    def test_pinned_run_blocks_conflicting_inflight_and_published_artifacts(self):
+        from engine_adapters.browser_serving.cg_video import CgVideoError
+
+        gateway = self.gateway(max_workers=2)
+        self.pause_submit = threading.Event()
+        self.addCleanup(self.pause_submit.set)
+        first = self.submit(gateway, run_id="pinned", idempotency_key="clip")
+        repeat = self.submit(gateway, run_id="pinned")
+        self.assertEqual(first["request_id"], repeat["request_id"])
+        for options in ({"backend": "happywan-prime"}, {"options": {"resolution": "480P"}}, {"backend": "seedance"}):
+            with self.subTest(options=options), self.assertRaisesRegex(CgVideoError, "active job"):
+                self.submit(gateway, run_id="pinned", **options)
+        self.pause_submit.set()
+        job = CgVideoReuseTests._wait(gateway, first["request_id"])
+        self.assertEqual(job["status"], "ready", job.get("error"))
+        for options in ({"backend": "happywan-prime"}, {"options": {"watermark": True}},
+                        {"backend": "seedance"}, {"options": {"reuse": False}}):
+            with self.subTest(options=options), self.assertRaisesRegex(CgVideoError, "already has"):
+                self.submit(gateway, run_id="pinned", **options)
+        self.assertEqual(len(self.submissions), 1)
+
+    @unittest.skipUnless(
+        find_spec("fastapi") and (find_spec("httpx") or find_spec("httpx2")) and find_spec("python_multipart"),
+        "HTTP route test requires FastAPI, its test client and python-multipart",
+    )
+    def test_prebuilt_http_routes_deliver_original_bytes_without_cloud_access(self):
+        from fastapi.testclient import TestClient
+        from engine_adapters.browser_serving.config import BrowserServingConfig
+        from engine_adapters.browser_serving.gateway.app import create_app
+        from engine_adapters.browser_serving.registry import EngineRegistry
+        from engine_adapters.browser_serving.service import BrowserServingService
+
+        created = self.ready(self.gateway(), run_id="prebuilt", options={"resolution": "480P"})
+        prebuilt = self.gateway(allow_cloud=False, prebuilt_only=True)
+        config = BrowserServingConfig(public_gateway_url="http://testserver")
+        app = create_app(BrowserServingService(EngineRegistry([]), config, cg_video=prebuilt), config=config)
+        with TestClient(app) as client, mock.patch.dict(os.environ, {"DASHSCOPE_API_KEY": ""}):
+            payload = {"game_id": "game_demo", "task_id": "opening_001", "options": {"resolution": "480P"}}
+            response = client.post("/api/cg-video", json=payload)
+            self.assertEqual(response.status_code, 202)
+            job = response.json()["payload"]
+            self.assertEqual(job["status"], "ready")
+            self.assertEqual(job["video"]["artifact_id"], created["video"]["artifact_id"])
+            status = client.get(f"/api/cg-video/{job['request_id']}").json()["payload"]
+            media = client.get(status["video"]["url"])
+            self.assertEqual(media.headers["content-type"], "video/mp4")
+            self.assertEqual(media.content, b"\x00\x00\x00\x18ftypmp42fixture-1")
+            for options in ({"resolution": "720P"}, {"resolution": "480P", "reuse": False}):
+                miss = client.post("/api/cg-video", json={**payload, "options": options}).json()["payload"]
+                self.assertEqual(miss["status"], "failed")
+        self.assertEqual(len(self.submissions), 1)
+
+    def test_artifact_comparison_rejects_other_providers_and_incomplete_metadata(self):
+        gateway = self.gateway()
+        created = self.ready(gateway)
+        prebuilt = self.gateway(prebuilt_only=True)
+        task_dir = gateway.media_path(created["video"]["artifact_id"]).parent
+        meta_file = task_dir / "meta.json"
+        original = json.loads(meta_file.read_text())
+        for backend in ("seedance", "happywan-prime"):
+            self.assertEqual(self.submit(prebuilt, backend=backend)["status"], "failed")
+        for field in ("resolution", "ratio", "audio", "watermark"):
+            requested = {"resolution": "720P", "ratio": "4:3", "audio": False, "watermark": True}[field]
+            option = "generate_audio" if field == "audio" else field
+            self.assertEqual(self.submit(prebuilt, options={option: requested})["status"], "failed")
+        for provider in ("seedance", "minimax-h3", "happywan"):
+            meta_file.write_text(json.dumps({**original, "model_call": {"provider": provider, "runtime": "api"}}))
+            self.assertEqual(self.submit(prebuilt)["status"], "failed")
+        incomplete = dict(original["model_call"])
+        del incomplete["parameters"]
+        meta_file.write_text(json.dumps({**original, "model_call": incomplete}))
+        self.assertEqual(self.submit(prebuilt)["status"], "failed")
+        self.assertEqual(len(self.submissions), 1)
+
+    def test_persisted_fingerprint_checks_image_content_and_order(self):
+        from PIL import Image
+
+        images = [self.root / "one.png", self.root / "two.png"]
+        for path, color in zip(images, ("red", "blue")):
+            Image.new("RGB", (320, 240), color).save(path)
+        refs = [str(path) for path in images]
+        self.write_task(mode="reference_to_video", reference_image_paths=refs)
+        created = self.ready(self.gateway())
+        prebuilt = self.gateway(prebuilt_only=True)
+        self.assertEqual(self.submit(prebuilt)["video"]["artifact_id"], created["video"]["artifact_id"])
+        self.write_task(mode="reference_to_video", reference_image_paths=refs[::-1])
+        self.assertEqual(self.submit(prebuilt)["status"], "failed")
+        self.write_task(mode="reference_to_video", reference_image_paths=refs)
+        Image.new("RGB", (320, 240), "green").save(images[0])
+        self.assertEqual(self.submit(prebuilt)["status"], "failed")
+        self.assertEqual(len(self.submissions), 1)
+
+    def test_rejects_cloud_calls_external_endpoint_overrides_and_unsupported_inputs(self):
+        from engine_adapters.browser_serving.cg_video import CgVideoError
+
+        with self.assertRaisesRegex(CgVideoError, "Cloud CG-video generation is disabled"):
+            self.submit(self.gateway(allow_cloud=False))
+        gateway = self.gateway()
+        for option in ("api_base", "endpoint", "workspace_id", "region"):
+            with self.subTest(option=option), self.assertRaisesRegex(ValueError, "Unsupported CG-video options"):
+                self.submit(gateway, options={option: "https://external.example"})
+        for field in ("reference_video_paths", "reference_audio_paths"):
+            self.write_task(**{field: ["unsupported"]})
+            with self.assertRaisesRegex(ValueError, field):
+                self.submit(gateway)
+        self.write_task(duration_sec=2.5)
+        with self.assertRaisesRegex(ValueError, "integer from 2 to 45"):
+            self.submit(gateway)
+        self.assertEqual(self.submissions, [])
 
 
 if __name__ == "__main__":

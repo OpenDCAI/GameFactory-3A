@@ -1,16 +1,19 @@
 """
 test/test_cg_video_gen.py
 
-Real-generation integration test for every task in a local JSONL file.
+Offline HappyWan checks and real generation from a local JSONL file.
+
+Offline only:
+    python -m unittest test.test_cg_video_gen.TestHappyWanOffline
 
 The selected backend is loaded once, then every JSONL task is sent through the
 real gen_cg_video pipeline and each generated MP4 is verified. This is the
-single real-generation test entry point for Seedance API, MiniMax H3 API, and
-MiniMax H3 local checkpoints. The lightweight operator contract checks remain
+single real-generation test entry point for Seedance API, HappyWan API, and
+the MiniMax API and local runtimes. The lightweight operator contract checks remain
 in test/harness/.
 
 Backend selection is deliberately explicit so an agent cannot accidentally
-start a paid API request or a large checkpoint download. Every run requires
+start a paid API request or a large checkpoint download. Real generation requires
 ``CG_VIDEO_BACKEND`` and ``CG_VIDEO_TEST_TASKS``. MiniMax also requires
 ``MINIMAX_H3_RUNTIME``.
 
@@ -34,6 +37,13 @@ MiniMax local checkpoint:
     CG_VIDEO_TEST_TASKS=/path/to/cg_tasks.jsonl \
     python test/test_cg_video_gen.py
 
+HappyWan API (configure DASHSCOPE_API_KEY and the workspace first):
+    CG_VIDEO_BACKEND=happywan \
+    CG_VIDEO_CKPT=happywan-prime \
+    CG_VIDEO_TEST_TASKS=/path/to/cg_tasks.jsonl \
+    CG_VIDEO_TEST_TASK_ID=prime_cutscene \
+    python test/test_cg_video_gen.py
+
 Set ``CG_VIDEO_TEST_TASK_ID`` to reproduce only one task from the JSONL.
 """
 from __future__ import annotations
@@ -41,9 +51,11 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from PIL import Image
 
@@ -233,6 +245,13 @@ def _preflight_tasks(
 def _backend_kwargs(backend: str, runtime: str | None) -> dict[str, Any]:
     """Mirror the real runner's model settings through documented env vars."""
     cache_dir = os.environ.get("GAMEFACTORY3A_API_CACHE")
+    if backend == "happywan":
+        return {
+            "cache_dir": cache_dir,
+            "resolution": os.environ.get("HAPPYWAN_RESOLUTION", "480P"),
+            "ratio": os.environ.get("HAPPYWAN_RATIO", "adaptive"),
+            "verbose": True,
+        }
     if backend == "seedance":
         return {
             "cache_dir": cache_dir,
@@ -269,14 +288,15 @@ def _backend_kwargs(backend: str, runtime: str | None) -> dict[str, Any]:
     }
 
 
+@unittest.skipUnless(BACKEND or TASKS_ENV, "Real generation requires CG_VIDEO_BACKEND and CG_VIDEO_TEST_TASKS")
 class TestGenCGVideoPipeline(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
         if not BACKEND:
             raise RuntimeError(
-                "CG_VIDEO_BACKEND must be explicitly set to 'seedance' or "
-                "'minimax-h3' before running a real generation test"
+                "Set CG_VIDEO_BACKEND to 'seedance', 'minimax-h3', or 'happywan' "
+                "before running a real generation test"
             )
         if not TASKS_ENV:
             raise RuntimeError(
@@ -377,6 +397,145 @@ class TestGenCGVideoPipeline(unittest.TestCase):
                 f"  [ok] {result['task_id']} → {video.name}  "
                 f"({result['elapsed_sec']}s)"
             )
+
+
+class TestHappyWanOffline(unittest.TestCase):
+    """Exercise the provider protocol with a temporary cache and no network."""
+
+    def setUp(self):
+        from models.gen_cg_video import VideoGenerationInput
+
+        self.cache = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(mock.patch.dict(os.environ, {"DASHSCOPE_API_KEY": "offline"}))
+        self.http = self.enterContext(mock.patch("requests.Session.request", autospec=True))
+        self.request = VideoGenerationInput("text_to_video", "The gates open.", 2)
+        self.submitted = self.reply(task_id="task-1")
+        self.done = self.reply(task_status="SUCCEEDED", video_url="https://media.example/clip.mp4")
+        self.video = mock.Mock(ok=True, status_code=200, content=b"\x00\x00\x00\x18ftypmp42")
+
+    @staticmethod
+    def reply(**output):
+        response = mock.Mock(ok=True, status_code=200)
+        response.json.return_value = {"output": output}
+        return response
+
+    def model(self, checkpoint="happywan", **options):
+        from models.gen_cg_video import HappyWanModel
+
+        model = HappyWanModel(checkpoint, cache_dir=self.cache,
+                              **{"workspace_id": "fixture", "region": "cn-beijing", **options})
+        self.addCleanup(model.unload)
+        return model
+
+    def test_request_modes_and_image_order(self):
+        from models.common import cloud_api
+        from models.gen_cg_video import VideoGenerationInput
+
+        red, blue = (Image.new("RGB", (320, 240), color) for color in ("red", "blue"))
+        model = self.model("happywan-prime", ratio="16:9", resolution="480p", generate_audio=False)
+        cases = (
+            ("text_to_video", {}, []),
+            ("first_frame_to_video", {"first_frame": red}, [("first_frame", red)]),
+            ("first_last_frame_to_video", {"first_frame": red, "last_frame": blue},
+             [("first_frame", red), ("last_frame", blue)]),
+            ("reference_to_video", {"reference_images": (blue, red)},
+             [("reference_image", blue), ("reference_image", red)]),
+        )
+        for mode, images, roles in cases:
+            with self.subTest(mode=mode):
+                self.http.side_effect = [self.submitted, self.done, self.video]
+                model.infer(VideoGenerationInput(mode, self.request.prompt, 5.0, **images))
+                inputs = {"prompt": self.request.prompt}
+                if roles:
+                    inputs["media"] = [{"type": role, "url": cloud_api.image_to_data_uri(image)}
+                                       for role, image in roles]
+                self.assertEqual(self.http.call_args_list[-3].kwargs["json"], {
+                    "model": "happywan-prime", "input": inputs,
+                    "parameters": {
+                        "reference_task_type": "reference" if mode == "reference_to_video" else "auto",
+                        "ratio": "adaptive" if "first_frame" in images else "16:9",
+                        "duration": 5, "resolution": "480P", "audio": False,
+                        "watermark": False, "output_format": "mp4",
+                    },
+                })
+
+    def test_invalid_parameters(self):
+        from models.gen_cg_video import VideoGenerationInput
+
+        model = self.model()
+        for duration in (1, 2.5, 46):
+            with self.assertRaisesRegex(ValueError, "integer from 2 to 45"):
+                model.infer(VideoGenerationInput("text_to_video", "Gates", duration))
+        for options in ({"ratio": "2:1"}, {"resolution": "4K"}, {"workspace_id": "bad.host"},
+                        {"region": "unknown"}, {"checkpoint": "happywan-prime-us"}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                self.model(**options)
+        image = Image.new("RGB", (239, 320))
+        with self.assertRaisesRegex(ValueError, "per side"):
+            model.infer(VideoGenerationInput("first_frame_to_video", "Gates", 2, first_frame=image))
+        with self.assertRaisesRegex(ValueError, "at most 50"):
+            model.infer(VideoGenerationInput("reference_to_video", "Gates", 2, reference_images=(image,) * 51))
+        self.http.assert_not_called()
+
+    def test_resume_and_replay_without_resubmitting(self):
+        import requests
+        from models.common import cloud_api
+
+        self.http.side_effect = [self.submitted, self.reply(task_status="RUNNING"),
+                                 self.done, requests.Timeout("download"), self.done, self.video]
+        with mock.patch.object(cloud_api, "time") as clock, self.assertRaises(cloud_api.CloudTaskTimeout):
+            clock.time.side_effect = [0, 2]
+            self.model(timeout=1).infer(self.request)
+        with mock.patch("models.common.task_recovery.time.time", return_value=cloud_api.time.time() + 25 * 3600):
+            with self.assertRaisesRegex(cloud_api.CloudTaskFailed, "expired"):
+                self.model().infer(self.request)
+        with self.assertRaises(cloud_api.CloudAPIError):
+            self.model(max_retries=0).infer(self.request)
+        resumed = self.model()
+        self.assertEqual(resumed.infer(self.request), self.video.content)
+        self.assertTrue(resumed.last_call_info["resumed"])
+        with mock.patch.dict(os.environ, {"DASHSCOPE_API_KEY": ""}):
+            cached = self.model()
+            self.assertEqual(cached.infer(self.request), self.video.content)
+            self.assertTrue(cached.last_call_info["cached"])
+        api = "https://fixture.cn-beijing.maas.aliyuncs.com/api/v1"
+        poll = ("GET", api + "/tasks/task-1")
+        download = ("GET", "https://media.example/clip.mp4")
+        calls = self.http.call_args_list
+        self.assertEqual([call.args[1:] for call in calls], [
+            ("POST", api + "/services/aigc/video-generation/video-synthesis"), poll, poll, download, poll, download,
+        ])
+        self.assertEqual(calls[0].args[0].headers["X-DashScope-Async"], "enable")
+        for call in calls:
+            if call.args[1:] == download:
+                self.assertNotIn("Authorization", call.args[0].headers)
+            else:
+                self.assertEqual(call.args[0].headers["Authorization"], "Bearer offline")
+                self.assertFalse(call.kwargs["allow_redirects"])
+
+    def test_cache_is_scoped_to_checkpoint_and_workspace(self):
+        self.http.side_effect = [self.submitted, self.done, self.video] * 3
+        for model in (self.model(), self.model("happywan-prime"), self.model(workspace_id="other")):
+            model.infer(self.request)
+        self.assertEqual([c.kwargs["json"]["model"] for c in self.http.call_args_list if c.args[1] == "POST"],
+                         ["happywan", "happywan-prime", "happywan"])
+
+    def test_uncertain_and_terminal_tasks_block_resubmission(self):
+        import requests
+        from models.common import cloud_api
+        from models.gen_cg_video import VideoGenerationInput
+
+        for status in ("FAILED", "CANCELED", "UNKNOWN", "timeout"):
+            with self.subTest(status=status):
+                self.http.reset_mock()
+                self.http.side_effect = ([requests.Timeout()] if status == "timeout" else
+                                         [self.submitted, self.reply(task_status=status)])
+                request = VideoGenerationInput("text_to_video", status, 2)
+                for _ in range(2):
+                    with self.assertRaises(cloud_api.CloudAPIError):
+                        self.model(max_retries=2).infer(request)
+                self.assertEqual([call.args[1] for call in self.http.call_args_list],
+                                 ["POST"] if status == "timeout" else ["POST", "GET"])
 
 
 if __name__ == "__main__":

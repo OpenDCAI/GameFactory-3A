@@ -77,7 +77,7 @@ money, so the agent must **stop and ask** rather than assume a key exists.
 | 3D object | Tripo, then Meshy. TokenHub for HY3D and Hi3D. | <https://platform.tripo3d.ai/api-keys>, <https://www.meshy.ai/api>, <https://console.cloud.tencent.com/tokenhub/apikey> | `TRIPO_API_KEY`, `MESHY_API_KEY`, `TOKENHUB_API_KEY` |
 | Image / T-pose | Seedream via Volcengine Ark | <https://console.volcengine.com/ark> | `ARK_API_KEY` |
 | Audio | Seed Audio 1.0 for dialogue/SFX, Ark Seed Audio 1.5 for dialogue, ElevenLabs SFX v3 for effects and Music v2.5 for BGM | <https://console.volcengine.com/speech/>, <https://console.volcengine.com/ark>, <https://elevenlabs.io/app/api/api-keys> | `SEED_AUDIO_API_KEY`, `ARK_API_KEY`, `ELEVENLABS_API_KEY` |
-| CG video | Seedance via Ark, then MiniMax Hailuo | <https://console.volcengine.com/ark>, <https://platform.minimax.io/user-center/basic-information/interface-key> | `ARK_API_KEY`, `MINIMAX_API_KEY` |
+| CG video | Seedance via Ark, then MiniMax Hailuo. HappyWan or HappyWan Prime via Model Studio is also available. | <https://console.volcengine.com/ark>, <https://platform.minimax.io/user-center/basic-information/interface-key>, <https://modelstudio.console.alibabacloud.com/> | `ARK_API_KEY`, `MINIMAX_API_KEY`, `DASHSCOPE_API_KEY` |
 
 Before the first paid call:
 

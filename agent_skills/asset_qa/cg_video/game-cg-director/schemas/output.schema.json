@@ -27,7 +27,7 @@
         "reference_to_video"
       ]
     },
-    "model": {"enum": ["h3", "seedance"]},
+    "model": {"enum": ["h3", "seedance", "happywan", "happywan-prime"]},
     "scene": {"enum": ["opening", "cutscene", "ultimate", "promo"]},
     "duration_sec": {"type": "number", "exclusiveMinimum": 0},
     "aspect_ratio": {
@@ -65,6 +65,20 @@
     }
   },
   "allOf": [
+    {
+      "if": {
+        "properties": {"model": {"enum": ["happywan", "happywan-prime"]}},
+        "required": ["model"]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {"required": ["reference_video_paths"]},
+            {"required": ["reference_audio_paths"]}
+          ]
+        }
+      }
+    },
     {
       "if": {
         "properties": {"mode": {"const": "text_to_video"}},

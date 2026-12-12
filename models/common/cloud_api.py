@@ -218,6 +218,8 @@ class CloudAPIClient:
         auth_header:  Header name / value template, for providers that do not
                       use `Authorization: Bearer <key>`.
         user_agent:   Sent as-is; helps providers attribute traffic.
+        redact_errors: Omit URLs, provider bodies and transport details from errors and retry logs.
+        allow_redirects: Whether requests may follow redirects.
     """
 
     def __init__(
@@ -231,6 +233,8 @@ class CloudAPIClient:
         auth_header: str = "Authorization",
         auth_template: str = "Bearer {key}",
         user_agent: str = "3AGameFactory/0.1 (+https://github.com/OpenDCAI/GameFactory-3A)",
+        redact_errors: bool = False,
+        allow_redirects: bool = True,
     ):
         self.base_url = base_url.rstrip("/")
         self._api_key = api_key
@@ -240,6 +244,8 @@ class CloudAPIClient:
         self.auth_header = auth_header
         self.auth_template = auth_template
         self.user_agent = user_agent
+        self.redact_errors = redact_errors
+        self.allow_redirects = allow_redirects
         self._session = None
 
     # -- session ---------------------------------------------------------------
@@ -297,23 +303,35 @@ class CloudAPIClient:
         """
         requests = _requests()
         url = path if path.startswith("http") else f"{self.base_url}/{path.lstrip('/')}"
+        label = "cloud endpoint" if self.redact_errors else url
+        request_options = {} if self.allow_redirects else {"allow_redirects": False}
 
         last: Optional[CloudAPIError] = None
         for attempt in range(self.max_retries + 1):
             try:
                 resp = self.session.request(
                     method, url, json=json_body, files=files, data=data,
-                    params=params, timeout=self.timeout,
+                    params=params, timeout=self.timeout, **request_options,
                 )
             except (requests.ConnectionError, requests.Timeout) as e:
-                last = CloudAPIServerError(f"{method} {url} failed at transport level: {e}")
+                detail = type(e).__name__ if self.redact_errors else str(e)
+                last = CloudAPIServerError(f"{method} {label} failed at transport level: {detail}")
+            except requests.exceptions.RequestException as e:
+                if not self.redact_errors:
+                    raise
+                raise CloudAPIError(f"{method} {label} failed: {type(e).__name__}") from None
             else:
-                if resp.ok:
+                if resp.ok and (self.allow_redirects or resp.status_code < 300):
                     if not expect_json:
                         return resp.content
                     try:
                         return resp.json()
                     except ValueError as e:
+                        if self.redact_errors:
+                            raise CloudAPIError(
+                                f"{method} {label} returned a non-JSON response",
+                                status=resp.status_code,
+                            ) from None
                         raise CloudAPIError(
                             f"{method} {url} returned {resp.status_code} with a "
                             f"non-JSON body: {_truncate(resp.text)}"
@@ -323,6 +341,9 @@ class CloudAPIClient:
                 except ValueError:
                     body = resp.text
                 err = classify_http_error(resp.status_code, body)
+                if self.redact_errors:
+                    err = type(err)(f"{method} {label} returned HTTP {resp.status_code}",
+                                    status=resp.status_code)
                 if not err.retryable:
                     raise err
                 last = err
@@ -336,7 +357,7 @@ class CloudAPIClient:
             if attempt < self.max_retries:
                 delay = self.backoff * (2 ** attempt)
                 logger.warning("[cloud_api] %s %s attempt %d/%d failed (%s); retrying in %.1fs",
-                               method, url, attempt + 1, self.max_retries + 1, last, delay)
+                               method, label, attempt + 1, self.max_retries + 1, last, delay)
                 time.sleep(delay)
 
         assert last is not None
@@ -355,12 +376,13 @@ class CloudAPIClient:
             The file content.
         """
         content = self.request("GET", url, expect_json=False)
+        source = "" if self.redact_errors else f": {url}"
         if max_bytes is not None and len(content) > max_bytes:
             raise CloudAPIError(
                 f"downloaded artifact is {len(content)} bytes, over the "
-                f"{max_bytes} byte limit: {url}")
+                f"{max_bytes} byte limit{source}")
         if not content:
-            raise CloudAPIError(f"downloaded artifact is empty: {url}")
+            raise CloudAPIError(f"downloaded artifact is empty{source}")
         return content
 
 
