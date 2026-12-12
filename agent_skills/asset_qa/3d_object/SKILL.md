@@ -19,7 +19,7 @@ Three routes produce a 3D asset. The cheapest applicable one wins:
 | **Asset pack** (`funcs/asset_pack.py`) | a licence-checked model already exists | download and import |
 | **Generate** (Tripo / Meshy / HY3D / TRELLIS.2) | the surface is the point — a face, creature, tree, cloth | paid or GPU-bound, minutes |
 
-For reusable Hugging Face props and characters, search `ASSET_PACK`, [fetch the selected asset IDs](../../../operators/README.md#reusable-assets-from-hugging-face) for the current game, and check facing and scale before placing them.
+For reusable Hugging Face props and characters, search `ASSET_PACK`; its Hugging Face samples are registered one per line in [`object_catalog.json`](../../../operators/gen_3d_object/funcs/object_catalog.json), which has none yet. [Fetch the selected asset IDs](../../../operators/README.md#reusable-assets-from-hugging-face) for the current game, and check facing and scale before placing them.
 Download only the required assets by `asset_id`. Do not download the entire dataset.
 
 `suits_code_asset(subject)` returns `code`, `generate` or `ambiguous`. It

@@ -27,12 +27,18 @@ say that it is the unstable route before spending time on it.
 
 ### Reusing and editing library assets
 
-1. **Select by role and requirements.** Look in `SCENE_ASSETS` for environments
-   and `ASSET_PACK` for objects. If the registered entries do not cover the
-   request, read `catalog/scenes.jsonl` from the `czkk566/scene-library` Hugging
-   Face Dataset. Match the title and tags to the requested look, then check
-   the format, licence and intended use. Use the chosen ID to identify the
-   asset and record why it fits.
+1. **Select by role and requirements.** Search
+   [`scene_catalog.json`](../../../operators/gen_3d_scene/funcs/scene_catalog.json)
+   for Hugging Face scenes: it lists one sample per line under its category.
+   Built-in environments, textures and sprites are in `SCENE_ASSETS`, and
+   objects are in `ASSET_PACK`. Match the category and title to the requested
+   look, then check the format, `kind`, licence and intended use. Only
+   `kind: "scene"` GLBs can be staged in three.js; `kind: "source"` entries are
+   download-only. If the registered entries do not cover the request, read
+   `catalog/scenes.jsonl` from the `czkk566/scene-library` Hugging Face Dataset.
+   Use the chosen ID to identify the asset and record why it fits. The
+   catalogue only indexes assets; it does not download them and is not the
+   game project's `manifest.json`.
 2. **Fetch that asset.** Use the [operator download and import functions](../../../operators/README.md#reusable-assets-from-hugging-face)
    for registered entries. For a scene found only in the HF catalogue, fix the
    Dataset revision to the commit used to read the catalogue and call

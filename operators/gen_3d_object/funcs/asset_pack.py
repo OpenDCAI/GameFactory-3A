@@ -1,7 +1,8 @@
 """Download reusable GLBs from source URLs or a curated Hugging Face Dataset.
 
 three.js ships no models. The built-in entries cover a few common cases
-with small, freely licensed files.
+with small, freely licensed files. Hugging Face object samples are
+registered one per line in ``object_catalog.json`` and merged in below.
 
 Each entry declares the two facts glTF cannot carry, both established by
 rendering the model and looking at it (see
@@ -25,7 +26,12 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from common import paths
-from operators.hf_asset import asset_source_url, download_hf_asset
+from operators.hf_asset import (
+    asset_source_url,
+    download_hf_asset,
+    load_catalog,
+    merge_catalog,
+)
 
 from .asset_import import import_asset, stage_task_output
 
@@ -82,6 +88,79 @@ ASSET_PACK: dict[str, dict[str, Any]] = {
         "games": ("game_arcade_racer",),
     },
 }
+
+#: One row per Hugging Face object sample, grouped by category.
+OBJECT_CATALOG_PATH = Path(__file__).with_name("object_catalog.json")
+
+_OBJECT_ROW_REQUIRED = {
+    "type": str,
+    "format": str,
+    "filename": str,
+    "revision": str,
+    "asset_type": str,
+    "forward_axis": str,
+    "height_metres": (int, float),
+    "licence": str,
+    "attribution": str,
+}
+_OBJECT_ROW_OPTIONAL = {
+    "repo_id": str,
+    "scope": str,
+    "sha256": str,
+    "tags": list,
+    "notes": str,
+    "verified_by": str,
+}
+
+
+def _object_entry(category: str, row: dict[str, Any]) -> dict[str, Any]:
+    """Expand one catalogue row; the Hub path is <category>/<type>/<id>."""
+
+    asset_id = row["id"]
+    if row["format"] != "glb" or Path(row["filename"]).suffix.lower() != ".glb":
+        raise ValueError(f"{asset_id}: the primary object file must be a GLB")
+    if row["forward_axis"] not in ("+x", "-x", "+y", "-y", "+z", "-z"):
+        raise ValueError(f"{asset_id}: forward_axis must be a signed axis such as '+z'")
+    if row["height_metres"] <= 0:
+        raise ValueError(f"{asset_id}: height_metres must be positive")
+    if not all(isinstance(tag, str) for tag in row.get("tags", [])):
+        raise ValueError(f"{asset_id}: tags must be strings")
+    scope = row.get("scope", "directory")
+    if scope not in ("directory", "file"):
+        raise ValueError(f"{asset_id}: scope must be 'directory' or 'file'")
+    directory = f"{category}/{row['type']}/{asset_id}"
+    source = {
+        "directory": directory,
+        "filename": row["filename"],
+        "download_path": f"{directory}/{row['filename']}" if scope == "file" else f"{directory}/",
+        "revision": row["revision"],
+    }
+    for key in ("sha256", "repo_id"):
+        if key in row:
+            source[key] = row[key]
+    entry = {
+        "hf": source,
+        "category": category,
+        "type": row["type"],
+        "format": row["format"],
+        "asset_type": row["asset_type"],
+        "forward_axis": row["forward_axis"],
+        "height_metres": row["height_metres"],
+        "licence": row["licence"],
+        "attribution": row["attribution"],
+        "tags": tuple(row.get("tags", ())),
+    }
+    for key in ("notes", "verified_by"):
+        if key in row:
+            entry[key] = row[key]
+    return entry
+
+
+merge_catalog(
+    ASSET_PACK,
+    load_catalog(OBJECT_CATALOG_PATH, _OBJECT_ROW_REQUIRED, _OBJECT_ROW_OPTIONAL, _object_entry),
+    OBJECT_CATALOG_PATH.name,
+)
 
 CACHE_DIR = paths.OUTPUT_ROOT.parent / ".asset_cache"
 
