@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "name": "rea-toolchain",
+  "description": "Pinned third-party releases used by the REA analysis notes in extensions/exe2code/operators/rea_reference/. Downloaded on demand; no payload is committed.",
+  "default_destination": "~/.cache/gf3a-extensions/rea-toolchain",
+  "tools": [
+    {
+      "id": "apktool",
+      "version": "3.0.3",
+      "kind": "jar",
+      "url": "https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar",
+      "file": "apktool_3.0.3.jar",
+      "sha256": "dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423",
+      "bytes": 15478013,
+      "license": "Apache-2.0",
+      "homepage": "https://github.com/iBotPeaches/Apktool",
+      "provides": "REA_APKTOOL_COMMAND",
+      "notes": "Decodes Android resources and the manifest. Runs as java -jar."
+    },
+    {
+      "id": "jadx",
+      "version": "1.5.7",
+      "kind": "zip",
+      "url": "https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip",
+      "file": "jadx-1.5.7.zip",
+      "sha256": "1755e4242ade71a077438723689f404079592ec7764a3a0572f98fef94ebcbf3",
+      "bytes": 74766896,
+      "license": "Apache-2.0",
+      "homepage": "https://github.com/skylot/jadx",
+      "install_dir": "jadx",
+      "notes": "CLI only; the MCP jar bundles jadx-core but not the CLI entry point."
+    },
+    {
+      "id": "jadx-headless-mcp",
+      "version": "0.8.0",
+      "kind": "jar",
+      "url": "https://github.com/1013503897/jadx-headless-mcp/releases/download/v0.8.0/jadx-headless-mcp-0.8.0-all.jar",
+      "file": "jadx-headless-mcp-0.8.0-all.jar",
+      "sha256": "4b9a01c23845c123c217840182d2b5f2c26a7ca20dec3d08810b310fc80a2372",
+      "bytes": 42644877,
+      "license": "Apache-2.0",
+      "homepage": "https://github.com/1013503897/jadx-headless-mcp",
+      "provides": "REA_JADX_MCP_JAR",
+      "notes": "Headless MCP server over jadx-core, used as REA's Android decompiler backend."
+    },
+    {
+      "id": "ghidra",
+      "version": "12.2",
+      "kind": "zip",
+      "url": "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip",
+      "file": "ghidra_12.2_PUBLIC_20261016.zip",
+      "sha256": "2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67",
+      "bytes": 569712708,
+      "license": "Apache-2.0",
+      "homepage": "https://github.com/NationalSecurityAgency/ghidra",
+      "install_dir": "ghidra/ghidra_12.2_PUBLIC",
+      "provides": "GHIDRA_INSTALL_DIR",
+      "requires": "jdk-25",
+      "notes": "Requires JDK 25. The release carries no macOS native components; build them once with support/gradle/gradlew buildNatives."
+    },
+    {
+      "id": "jdk-25",
+      "version": "25.0.5.1+2",
+      "kind": "jdk",
+      "resolver": "adoptium",
+      "release": "25",
+      "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5.1_2.tar.gz",
+      "file": "OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5.1_2.tar.gz",
+      "sha256": "248353ea41be39d5d2c1c67c7ce0ae4d1668966aacd0c5308464bc1be42f677b",
+      "bytes": 136452381,
+      "license": "GPL-2.0-only WITH Classpath-exception-2.0",
+      "homepage": "https://adoptium.net/",
+      "provides": "JAVA_HOME",
+      "notes": "The URL and SHA-256 above are the macOS arm64 build used on this branch. On another platform the resolver queries Adoptium for the matching build and verifies the checksum it returns."
+    }
+  ]
+}
