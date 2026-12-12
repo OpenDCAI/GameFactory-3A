@@ -1,31 +1,27 @@
 # Characters and motion
 
-Treat an animated subject as an asset, a rig/skin, a motion sequence, a global
-trajectory and a set of contacts. Compare each to current source evidence:
-silhouette and proportions; clothing and identity; joint axes and hierarchy;
-facing and root path; action, reaction and transition timing; foot, hand, weapon
-and environmental contact.
+Use the existing [motion skill](../../../asset_qa/motion/SKILL.md) for character
+rigging, skinning, motion generation and retargeting. Follow its environment
+instructions and `pipeline/assets_gen/gen_motion/run.py` entry points:
 
-An external asset generator supplies geometry and appearance. Rigging supplies
-the skeleton and skin, while animation or retargeting supplies motion. Register
-the resulting files and their provenance separately. Code-authored proxies also
-need correct facing, action timing and support; absence of another backend does
-not remove these requirements.
+- **Mesh without a rig:** use the Puppeteer `--task-type rig` workflow. Keep
+  the generated mesh and rig/skin files together for animation.
+- **Motion from a description:** use MoMask `--task-type text_to_motion`, then
+  retarget the clip to the character. Derive action descriptions and event
+  timing from the reference video.
+- **Existing BVH/FBX clip:** use `--task-type retarget` with the source motion,
+  target mesh and matching rig. Check mapping and replay on the target asset.
+- **Config-authored motion:** follow the skill's `GenMotionOperator` `vibe`
+  workflow for rhythm/events, root curves, limb operators and refinement.
 
-For floating, disconnected or buried bodies inspect local joints, root
-transforms and the support surface separately. Assign a clear owner to each
-transform so pose and placement modules do not overwrite each other. Grounding
-calculations must not accidentally feed back the prior frame's root offset.
-Use the coordinate conventions of the selected rig, rather than imposing one
-universal update order.
+Read its rigging/skinning reports, warnings and contact/IK metrics before
+integrating the animated asset. Register geometry and motion provenance in the
+Real2Sim task, including coordinate conventions, units and animation duration.
 
-For sliding feet compare root displacement and planted phases. Select analytic
-support trajectories, foot locking or IK as appropriate. Attach weapons to the
-correct hand or wrist transform. Contact shadows support appearance but do not
-prove geometric contact. Mark measured, interpolated and held actor tracks,
-especially across overlap and occlusion; one merged mask is not two identities.
-
-Inspect short bursts and neighboring frames for transitions, interpenetration
-and reaction timing. Sample both active and recovery phases, then seek out of
-order to verify that a later pose does not leak into an earlier time. Increasing
-proxy detail alone does not establish source-matched shape or motion.
+For reconstruction, compare the integrated result to the video: character
+identity/proportions, facing, root trajectory, action/reaction timing and foot,
+hand or prop contact. Separate asset, rig/skin, motion and placement errors.
+Track individuals through occlusion; mark measured, interpolated and held spans.
+Set the full pose at each absolute time so out-of-order seeks cannot retain a
+later state. Inspect neighboring frames and full-speed playback as well as
+still poses. Apply these checks to code-authored characters too.

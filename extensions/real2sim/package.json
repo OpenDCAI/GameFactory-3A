@@ -1,9 +1,0 @@
-{
-  "name": "@gamefactory/real2sim",
-  "private": true,
-  "description": "Video evidence and editable Three.js scene tools for coding agents",
-  "dependencies": {
-    "playwright": "^1.62.0",
-    "three": "^0.182.0"
-  }
-}

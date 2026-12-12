@@ -1,52 +1,43 @@
 # Real2Sim
 
 Build editable Three.js scenes from reference videos with a coding agent.
-The extension provides video evidence preparation, spatial prediction adapters,
-geometry utilities, scene rendering and video comparison.
+Choose procedural, depth-assisted or multiview-assisted construction in the
+[Real2Sim skill](../../agent_skills/extensions/real2sim/SKILL.md). The agent
+authors geometry, camera, materials and animation; the extension supplies
+evidence, spatial tools, rendering and video comparison.
 
-| Construction method | Spatial input |
-|---|---|
-| `procedural` | Video observations and measurements |
-| `depth-assisted` | Video plus depth and camera predictions |
-| `multiview-assisted` | Video plus multiview geometry and camera predictions |
+## Dependencies
 
-The coding agent authors and refines geometry, camera, materials, lighting and
-animation. Depth and multiview predictions provide supporting spatial evidence.
-
-## Installation
-
-Requirements: Python 3.10+, Node.js 22+, FFmpeg and ffprobe on `PATH`.
-Run these commands from the repository root:
+Use the repository's Python environment (Python 3.10+) and Node.js 22+.
+FFmpeg and ffprobe must be on `PATH`. From the repository root, install any
+missing dependencies:
 
 ```bash
-python -m venv extensions/real2sim/.venv
-source extensions/real2sim/.venv/bin/activate
-pip install -r extensions/real2sim/requirements.txt
-npm install --prefix extensions/real2sim
+pip install "numpy>=1.24,<3" "Pillow>=10" "trimesh>=4" "open3d>=0.18"
+npm install --prefix extensions/real2sim --no-save --package-lock=false "playwright@^1.62.0" "three@^0.182.0"
 cd extensions/real2sim
-npx playwright install chromium
+npx --no-install playwright install chromium
 cd ../..
 ```
 
-For GPU prediction, install the selected backend's Python dependencies,
+Node packages live in `extensions/real2sim/node_modules/`, which the repository
+already ignores. For GPU prediction, install the selected backend's dependencies,
 including PyTorch and OpenCV, following
 [Depth Anything 3](https://github.com/ByteDance-Seed/Depth-Anything-3) or
 [VGGT](https://github.com/facebookresearch/vggt). DA3 uses a local checkpoint;
-the VGGT prediction command downloads official source and weights on first use
-and reuses its cache. Model files remain outside the tracked extension.
+VGGT downloads official source and weights on first use and reuses its cache.
+Keep checkpoints and generated workspaces outside tracked source directories.
 
-## Use with a coding agent
+## Agent tasks
 
-Start with the [Real2Sim skill](../../agent_skills/extensions/real2sim/SKILL.md).
-It describes method selection, operations, scene interfaces and deliverables.
-Detailed commands are in the [tool reference](../../agent_skills/extensions/real2sim/references/tools.md).
+Give your coding agent one of these prompts:
 
-Copy an example prompt and give it to your coding agent:
+- [Procedural reconstruction](../../EXAMPLES/prompts/real2sim/procedural.txt)
+- [Depth-assisted reconstruction](../../EXAMPLES/prompts/real2sim/depth_assisted.txt)
+- [Multiview-assisted reconstruction](../../EXAMPLES/prompts/real2sim/multiview_assisted.txt)
 
-- [Procedural video reconstruction](../../EXAMPLES/prompts/real2sim/procedural.txt)
-- [Depth-assisted video reconstruction](../../EXAMPLES/prompts/real2sim/depth_assisted.txt)
-- [Multiview-assisted video reconstruction](../../EXAMPLES/prompts/real2sim/multiview_assisted.txt)
-
-Configure model credentials and reasoning settings in the agent client. The
-agent uses its file, shell and image tools to operate the pipeline locally or
-over SSH. Generated scenes and videos belong in a separate task workspace.
+The [skill](../../agent_skills/extensions/real2sim/SKILL.md) describes the
+workflow and scene interface; the [tool reference](../../agent_skills/extensions/real2sim/references/tools.md)
+lists commands. For character rigging and animation, follow the repository's
+[motion skill](../../agent_skills/asset_qa/motion/SKILL.md).
+Configure model credentials and reasoning settings in the agent client.
