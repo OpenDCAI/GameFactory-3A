@@ -10,6 +10,6 @@ PYTHON="${A3GAME_PYTHON:-$(command -v python3 || command -v python)}"
 export PYTHONPATH="$REPO_ROOT${PYTHONPATH:+:$PYTHONPATH}"
 if [[ "${1:-}" == "import-batch" ]]; then
     shift
-    exec "$PYTHON" -m engine_adapters.unity3d.cli import-batch "$@"
+    exec "$PYTHON" -m legacy_engine_adapters.unity3d.cli import-batch "$@"
 fi
-exec "$PYTHON" -m engine_adapters.unity3d.cli import-asset "$@"
+exec "$PYTHON" -m legacy_engine_adapters.unity3d.cli import-asset "$@"

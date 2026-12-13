@@ -10,5 +10,5 @@ if defined A3GAME_PYTHON (
   set "PYTHON_BIN=python"
 )
 
-"%PYTHON_BIN%" -m engine_adapters.three_js.cli import-asset %*
+"%PYTHON_BIN%" -m legacy_engine_adapters.three_js.cli import-asset %*
 exit /b %ERRORLEVEL%

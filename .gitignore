@@ -9,8 +9,7 @@ __pycache__/
 .venv-*/
 .env
 build/
-!engine_adapters/godot/build/
-!engine_adapters/godot/build/*.py
+!legacy_engine_adapters/*/build/
 # Eigen, checked out by o-voxel's setup.py rather than vendored.
 models/gen_3d_object/trellis_utils/trellis_2_utils/o-voxel/third_party/
 

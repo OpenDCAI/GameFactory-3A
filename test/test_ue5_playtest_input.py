@@ -6,7 +6,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from engine_adapters.ue5.playtest import client as playtest
+from legacy_engine_adapters.ue5.playtest import client as playtest
 
 
 class _KEYBDINPUT(ctypes.Structure):

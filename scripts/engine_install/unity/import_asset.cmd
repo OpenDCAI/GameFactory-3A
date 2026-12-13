@@ -9,7 +9,7 @@ set PYTHON=%A3GAME_PYTHON%
 if "%PYTHON%"=="" set PYTHON=python
 if /I "%~1"=="import-batch" (
   shift
-  "%PYTHON%" -m engine_adapters.unity3d.cli import-batch %*
+  "%PYTHON%" -m legacy_engine_adapters.unity3d.cli import-batch %*
   exit /B %ERRORLEVEL%
 )
-"%PYTHON%" -m engine_adapters.unity3d.cli import-asset %*
+"%PYTHON%" -m legacy_engine_adapters.unity3d.cli import-asset %*

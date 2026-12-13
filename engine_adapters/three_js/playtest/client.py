@@ -1,334 +1,184 @@
-"""Record a playtest of a three.js project in a headless browser.
+"""Drive the Playwright recorder to capture a take with real input.
 
-This is a **fixed-timestep capture**, not screen recording: there is no display
-and no GPU render node here, so WebGL runs on SwiftShader at a fraction of real
-time. `record.mjs` documents why each part is shaped the way it is.
-
-Three environment inputs have no default on a machine like this and are
-therefore explicit parameters rather than assumptions:
-
-- ``playwright_root`` - a project with ``node_modules/playwright``. A generated
-  game does not depend on Playwright, and it should not have to: recording is
-  the harness's concern, not the game's.
-- ``browser_executable`` / ``browsers_path`` - the browser is not in the default
-  ``~/.cache`` location.
-- ``library_path`` - Chromium needs ``libatk-bridge-2.0``, ``libgbm`` and
-  ``libatspi``, which are absent from this image and cannot be installed. They
-  are supplied by prepending a directory to ``LD_LIBRARY_PATH``. Omitting this is
-  the single most likely reason a recording fails to start, and the failure looks
-  like a browser launch error rather than a missing library.
+The recorder advances a fixed clock and injects real keyboard/pointer events, so
+``executed_actions`` is what actually happened. ``requested_actions`` is kept
+separate and never filled from the plan.
 """
 
-from __future__ import annotations
-
 import json
-import math
 from pathlib import Path
-from typing import Any
 
-from .._internal.transport import NodeToolchain
-from ..config import ThreeClientConfig
-from ..contracts import ThreeOperationResult
+from ...common import shared
+from ...common.playtest import evaluate, state_confirmed
 
-_RECORDER = Path(__file__).with_name("record.mjs")
-_OPERATION = "playtest.record"
+RECORDER = Path(__file__).with_name("record.mjs")
 
 
-class ThreePlaytestClient:
-    """Drive a running game through discovered actions and record the result.
+def _playwright_root(root: Path, configured: str = "") -> Path:
+    candidates = [configured] if configured else []
+    candidates.append(str(root))
+    for candidate in candidates:
+        if candidate and (Path(candidate) / "node_modules" / "playwright").is_dir():
+            return Path(candidate).expanduser().resolve()
+    raise ValueError(
+        "playwright is not installed; run `npm install playwright && npx playwright install chromium` "
+        f"in {configured or root}"
+    )
 
-    Nothing here is written for a particular game. What the recorder needs to
-    know is read from the running game — the input router publishes the very
-    tables it dispatches on, so they cannot drift from what the game listens
-    for. In order of preference: a ``__A3GAME_PLAYTEST__`` plan the game
-    declares for itself; ``actionBindings`` and ``keyBindings``;
-    ``[data-game-action]`` elements; a generic keyboard plan.
 
-    Three things vary per game that a *list of verbs* cannot express, so they
-    are separate inputs — inferred by default, overridable per recording:
+def _browser(configured: str = "") -> str:
+    """Resolve an explicit Chromium binary, or "" to let Playwright choose.
 
-    - ``hold`` - what stays pressed for the whole take. A racing game whose
-      throttle is released between actions records a car twitching on the
-      start line.
-    - ``warmup`` - seconds to simulate before capturing. Games open on a
-      countdown or a spawn, and a brawler drops attacks entirely until its
-      round reaches FIGHT.
-    - ``look`` - whether sweeping the camera is meaningful. Wrong in a
-      side-scroller, actively harmful under drag-look.
+    A machine may have several browser builds cached; an explicit path is how a
+    caller pins the one that actually exists instead of guessing.
     """
 
-    def __init__(self, config: ThreeClientConfig) -> None:
-        self._config = config
-        self._toolchain = NodeToolchain(config)
+    import os
 
-    def record(
-        self,
-        *,
-        output_dir: str | Path,
-        url: str = "",
-        action_plan: str | Path | None = None,
-        hold: str | list[str] | None = None,
-        warmup: float | None = None,
-        look: str | bool | None = None,
-        playwright_root: str | Path | None = None,
-        browser_executable: str | Path | None = None,
-        browsers_path: str | Path | None = None,
-        library_path: str | Path | None = None,
-        ffmpeg: str | Path | None = None,
-        duration: float = 14.0,
-        fps: int = 20,
-        width: int = 1280,
-        height: int = 720,
-        timeout: float = 900.0,
-        dry_run: bool = False,
-        mode: str = "gameplay",
-        preview: bool = False,
-        allow_partial_plan: bool = False,
-        source_hash: str | None = None,
-    ) -> dict[str, Any]:
-        """Capture a unique take below ``output_dir`` without reusing old evidence.
+    for value in (configured, os.environ.get("A3GAME_PLAYWRIGHT_BROWSER", "")):
+        if value and Path(value).is_file():
+            return value
+    return ""
 
-        ``warmup=None`` and ``look=None`` preserve the game's declared plan.
-        Explicit ``warmup=0`` disables pre-roll; ``look=False`` means ``off``.
-        ``mode`` is gameplay or overview; ``preview`` captures one PNG instead
-        of a video. ``allow_partial_plan`` explicitly permits a plan prefix.
-        ``source_hash`` is an opaque build label passed through unchanged.
-        Successful videos require completed status and verified video metadata;
-        PNG previews require preview_completed. The current report path comes
-        only from this invocation's final stdout JSON, never BASE/report.json.
-        """
-        project_dir = self._config.project_dir
-        project_file = self._config.project_file
-        if project_dir is None or project_file is None or not project_file.is_file():
-            return self._fail("project_path must resolve to a project containing package.json")
-        if not _RECORDER.is_file():
-            return self._fail(f"Playtest recorder is missing: {_RECORDER}")
-        if not all(isinstance(value, (int, float)) and not isinstance(value, bool)
-                   and math.isfinite(value) and value > 0
-                   for value in (duration, fps, width, height, timeout)):
-            return self._fail("duration, fps, width, height, and timeout must be finite and positive")
-        if int(fps) != fps or any(int(value) != value or value % 2 for value in (width, height)):
-            return self._fail("fps must be an integer; width and height must be even integers")
-        if mode not in ("gameplay", "overview"):
-            return self._fail("mode must be gameplay or overview")
-        if not isinstance(preview, bool) or not isinstance(allow_partial_plan, bool):
-            return self._fail("preview and allow_partial_plan must be boolean")
-        if source_hash is not None and (not isinstance(source_hash, str) or not source_hash):
-            return self._fail("source_hash must be a non-empty string or None")
 
-        out = Path(output_dir).expanduser().resolve(strict=False)
-        plan = self._resolve(action_plan)
-        root = self._resolve(playwright_root)
-        browser = self._resolve(browser_executable)
-        browsers = self._resolve(browsers_path)
-        libraries = self._resolve(library_path)
-        encoder = self._resolve(ffmpeg)
+def _node() -> Path:
+    node = shared.executable(("node",), "A3GAME_NODE")
+    if node is None:
+        raise ValueError("node was not found on PATH")
+    return node
 
-        if plan is not None and not plan.is_file():
-            return self._fail(f"action_plan does not exist: {plan}")
-        if root is not None and not (root / "node_modules" / "playwright").is_dir():
-            return self._fail(f"playwright_root has no node_modules/playwright: {root}")
-        if browser is not None and not browser.is_file():
-            return self._fail(f"browser_executable does not exist: {browser}")
-        if libraries is not None and not libraries.is_dir():
-            return self._fail(f"library_path is not a directory: {libraries}")
-        if look is False or look == "false":
-            look = "off"
-        if look not in (None, "auto", "pan", "off"):
-            return self._fail(f"look must be auto, pan, off, False, or None; got {look!r}")
-        if warmup is not None and (not isinstance(warmup, (int, float))
-                                   or not math.isfinite(warmup) or warmup < 0):
-            return self._fail("warmup must be finite and non-negative or None")
 
-        held = [item.strip() for item in (hold.split(",") if isinstance(hold, str) else hold or [])]
-        held = [item for item in held if item]
-        url = str(url or self._config.dev_server_url)
-        arguments = [
-            "--url", url,
-            "--output-dir", str(out),
-            "--duration", str(float(duration)),
-            "--fps", str(int(fps)),
-            "--width", str(int(width)),
-            "--height", str(int(height)),
-            "--mode", mode,
-        ]
-        if look is not None:
-            arguments.extend(["--look", look])
-        if warmup is not None:
-            arguments.extend(["--warmup", str(float(warmup))])
-        if preview:
-            arguments.append("--preview")
-        if allow_partial_plan:
-            arguments.append("--allow-partial-plan")
-        if source_hash is not None:
-            arguments.extend(["--source-hash", source_hash])
-        if held:
-            arguments.extend(["--hold", ",".join(held)])
-        for flag, value in (
-            ("--action-plan", plan),
-            ("--playwright-root", root),
-            ("--browser-executable", browser),
-        ):
-            if value is not None:
-                arguments.extend([flag, str(value)])
+def _codec() -> str:
+    import os
 
-        environment: dict[str, str] = {}
-        if browsers is not None:
-            environment["PLAYWRIGHT_BROWSERS_PATH"] = str(browsers)
-        if libraries is not None:
-            # Prepend: the image's own libraries must still win where they exist.
-            existing = self._toolchain_environment().get("LD_LIBRARY_PATH", "")
-            environment["LD_LIBRARY_PATH"] = (
-                f"{libraries}:{existing}" if existing else str(libraries)
-            )
-        if encoder is not None:
-            environment["A3GAME_PLAYTEST_FFMPEG"] = str(encoder)
+    return os.environ.get("A3GAME_PLAYTEST_CODEC", "libx264")
 
-        payload: dict[str, Any] = {
-            "engine": "three_js",
-            "url": url,
-            "project_dir": str(project_dir),
-            "output_dir": str(out),
-            "report_path": None,
-            "mode": mode,
-            "preview": preview,
-            "allow_partial_plan": allow_partial_plan,
-            "source_hash": source_hash,
-            "arguments": arguments,
-            "action_plan": str(plan) if plan else None,
-            "hold": held,
-            "warmup": warmup,
-            "look": look,
-            "playwright_root": str(root) if root else None,
-            "browser_executable": str(browser) if browser else None,
-            "duration": duration,
-            "fps": fps,
-            "viewport": {"width": width, "height": height},
-            "environment": environment,
-            "dry_run": dry_run,
-        }
-        if dry_run:
-            return ThreeOperationResult.success(_OPERATION, payload=payload).to_dict()
 
-        try:
-            out.mkdir(parents=True, exist_ok=True)
-            previous_entries = {entry.name for entry in out.iterdir()}
-            command = self._toolchain.run_node(
-                _RECORDER,
-                cwd=project_dir,
-                extra_args=arguments,
-                timeout=timeout,
-                environment=environment or None,
-            )
-        except Exception as exc:  # noqa: BLE001 - reported, never raised
-            return self._fail(f"{type(exc).__name__}: {exc}", payload)
-        payload["command"] = command.to_dict()
+def playtest(path: str, scenario: dict | None = None, output_dir: str = "",
+             main_scene: str = "", duration: float = 12, fps: int = 20,
+             width: int = 640, height: int = 360, timeout: float = 900,
+             dry_run: bool = False, url: str = "", playwright_root: str = "",
+             browser_executable: str = "", preview: bool = False, hold: str | list | None = None,
+             warmup: float | None = None, look: str = "", browsers_path: str = "",
+             library_path: str = "", ffmpeg: str = "") -> dict:
+    """Record one take. ``main_scene`` is unused; Three.js serves a URL."""
 
-        try:
-            lines = command.stdout.strip().splitlines()
-            if not lines:
-                raise ValueError("Recorder produced no final stdout JSON")
-            current = json.loads(lines[-1])
-            if not isinstance(current, dict):
-                raise ValueError("Final stdout JSON must be an object")
-            report_path = self._contained_path(current.get("report"), out)
-            take = self._contained_path(current.get("output_dir"), out, directory=True)
-            if take.parent != out or take.name in previous_entries:
-                raise ValueError("Recorder did not return a new take within output_dir")
-            if report_path != take / "report.json":
-                raise ValueError("Report does not belong to the current take")
-            report = json.loads(report_path.read_text(encoding="utf-8"))
-            if not isinstance(report, dict):
-                raise ValueError("Playtest report must be an object")
-            payload.update(report_path=str(report_path), take_dir=str(take), report=report)
-            if self._contained_path(report.get("output_dir"), out, directory=True) != take:
-                raise ValueError("Report output_dir does not match the current take")
-            if report.get("source_hash") != source_hash or current.get("source_hash") != source_hash:
-                raise ValueError("Recorder source_hash does not match this invocation")
-            if report.get("mode") != mode or report.get("url") != url:
-                raise ValueError("Recorder mode or URL does not match this invocation")
-            expected_status = "preview_completed" if preview else "completed"
-            if command.timed_out or command.returncode != 0:
-                raise ValueError("Recorder timed out" if command.timed_out else f"Recorder exited with code {command.returncode}")
-            if report.get("status") != expected_status or current.get("status") != expected_status:
-                raise ValueError(report.get("crash") or f"Recorder status is not {expected_status}")
-            if any(report.get(key) for key in ("crash", "page_errors", "console_errors")):
-                raise ValueError("Recorder reported browser errors")
-            if report.get("partial_plan") and not allow_partial_plan:
-                raise ValueError("Recorder returned an unrequested partial plan")
-            if not isinstance(report.get("warnings", []), list):
-                raise ValueError("Report warnings must be an array")
-            artifacts = [{"type": "playtest_report", "path": str(report_path)}]
-            if preview:
-                if report.get("preview") is not True or report.get("png_frames") != 1 or report.get("video"):
-                    raise ValueError("Invalid PNG-only preview report")
-                poster = self._contained_path(report.get("poster"), take)
-                if poster.suffix.lower() != ".png":
-                    raise ValueError("Preview poster must be a PNG")
-                artifacts.append({"type": "playtest_poster", "path": str(poster)})
-            else:
-                metadata = report.get("video_metadata")
-                if not isinstance(metadata, dict):
-                    raise ValueError("Completed video has no video_metadata")
-                frames = report.get("frames")
-                if not isinstance(frames, int) or isinstance(frames, bool) or frames <= 0:
-                    raise ValueError("Completed video has no frames")
-                expected_frames = max(1, math.floor(duration * fps + 0.5))
-                if frames != expected_frames or frames != report.get("target_frames") or frames != metadata.get("frames"):
-                    raise ValueError("Video frame counts do not match the requested duration")
-                if report.get("fps") != fps or metadata.get("fps") != fps:
-                    raise ValueError("Video fps does not match the request")
-                if report.get("viewport") != {"width": width, "height": height} or (
-                    metadata.get("width"), metadata.get("height")
-                ) != (width, height):
-                    raise ValueError("Video dimensions do not match the request")
-                if not all(isinstance(seconds, (int, float)) and math.isfinite(seconds)
-                           and math.isclose(seconds, frames / fps, rel_tol=0, abs_tol=0.002)
-                           for seconds in (metadata.get("seconds"), report.get("recorded_seconds"))):
-                    raise ValueError("Video duration does not match frame count")
-                video = self._contained_path(report.get("video"), take)
-                if video.suffix.lower() != ".mp4":
-                    raise ValueError("Completed video must be an MP4")
-                artifacts.extend([
-                    {"type": "playtest_frames", "path": str(self._contained_path(str(take / "frames"), take, directory=True))},
-                    {"type": "playtest_video", "path": str(video)},
-                ])
-                for key in ("init", "poster"):
-                    image = self._contained_path(report.get(key), take)
-                    artifacts.append({"type": f"playtest_{key}", "path": str(image)})
-        except (OSError, ValueError, TypeError, RuntimeError) as exc:
-            return self._fail(f"Invalid current playtest evidence: {exc}", payload)
-        return ThreeOperationResult.success(
-            _OPERATION,
-            artifacts=artifacts,
-            warnings=[str(item) for item in report.get("warnings", [])],
-            payload=payload,
-        ).to_dict()
+    root = shared.project_root(path, "package.json")
+    if not RECORDER.is_file():
+        raise ValueError(f"Recorder script is missing: {RECORDER}")
+    evidence = shared.evidence_dir(root, "playtest", output_dir)
+    target_url = url or f"http://127.0.0.1:5173/"
+    arguments = [str(_node()), str(RECORDER), "--url", target_url,
+                 "--output-dir", str(evidence), "--duration", str(float(duration)),
+                 "--fps", str(int(fps)), "--width", str(int(width)), "--height", str(int(height))]
+    actions = (scenario or {}).get("actions")
+    plan_path = None
+    if actions is not None:
+        plan_path = evidence / "_action_plan.json"
+        plan_path.write_text(json.dumps({"actions": actions}, indent=2), encoding="utf-8")
+        arguments.extend(["--action-plan", str(plan_path)])
+    initial = (scenario or {}).get("initial_state") or {}
+    initial_path = None
+    if initial:
+        initial_path = evidence / "_initial_state.json"
+        initial_path.write_text(json.dumps(initial, indent=2), encoding="utf-8")
+        arguments.extend(["--initial-state", str(initial_path)])
+    assertions = (scenario or {}).get("assertions") or []
+    if preview:
+        arguments.append("--preview")
+    for flag, value in (("--look", look or (scenario or {}).get("look")),
+                        ("--warmup", warmup if warmup is not None else (scenario or {}).get("warmup")),
+                        ("--hold", hold or (scenario or {}).get("hold") or (scenario or {}).get("sustained"))):
+        if value is not None and value != "":
+            if flag == "--look" and value is False:
+                value = "off"
+            arguments.extend([flag, ",".join(value) if isinstance(value, list) else str(value)])
+    browser = _browser(browser_executable)
+    if browser:
+        arguments.extend(["--browser-executable", browser])
 
-    @staticmethod
-    def _contained_path(value: Any, parent: Path, *, directory: bool = False) -> Path:
-        if not isinstance(value, str) or not value or not Path(value).is_absolute():
-            raise ValueError("Evidence paths must be absolute strings")
-        candidate = Path(value).resolve(strict=True)
-        if candidate == parent or not candidate.is_relative_to(parent):
-            raise ValueError("Evidence path escapes the current output scope")
-        if directory:
-            if not candidate.is_dir():
-                raise ValueError("Evidence directory is missing")
-        elif not candidate.is_file() or candidate.stat().st_size == 0:
-            raise ValueError("Evidence file is missing or empty")
-        return candidate
+    if dry_run:
+        return {"ok": True, "mode": "dry_run", "dry_run": True, "output_dir": str(evidence),
+                "command": arguments, "artifacts": [], "diagnostics": [],
+                "playtest_result": "inconclusive"}
 
-    @staticmethod
-    def _resolve(value: str | Path | None) -> Path | None:
-        return Path(value).expanduser().resolve(strict=False) if value else None
-
-    @staticmethod
-    def _toolchain_environment() -> dict[str, str]:
+    resolved = _playwright_root(root, playwright_root)
+    arguments.extend(["--playwright-root", str(resolved)])
+    environment = {"A3GAME_PLAYTEST_CODEC": _codec()}
+    if browsers_path:
+        environment["PLAYWRIGHT_BROWSERS_PATH"] = browsers_path
+    if library_path:
         import os
 
-        return dict(os.environ)
+        environment["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [library_path, os.environ.get("LD_LIBRARY_PATH")]))
+    if ffmpeg:
+        environment["A3GAME_PLAYTEST_FFMPEG"] = ffmpeg
+    result = shared.execute(arguments, cwd=root, log=evidence / "recorder.log",
+                             timeout=timeout, env=environment)
+    final = _last_json(result["output"])
+    take = Path(str(final.get("output_dir") or evidence)).resolve()
+    # The child creates a dedicated take. A forced exit can happen before it
+    # emits the final summary, so recover that take's partial evidence as well.
+    if take == evidence and not final:
+        takes = [item for item in evidence.iterdir() if item.is_dir() and (item / "frames").is_dir()]
+        if len(takes) == 1:
+            take = takes[0]
+    report_path = take / "report.json"
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        report = {}
+    artifacts = [{"type": "playtest_report", "path": str(report_path)}] if report else []
+    for key, label in (("video", "playtest_video"), ("poster", "playtest_poster")):
+        if report.get(key):
+            artifacts.append({"type": label, "path": str(report[key])})
+    frames = take / "frames"
+    if frames.is_dir() and any(frames.iterdir()):
+        artifacts.append({"type": "playtest_frames", "path": str(frames)})
+    state = report.get("game_state") or {}
+    applied = report.get("initial_state_applied") or {}
+    initial_observed = report.get("initial_observed_state") or {}
+    initial_confirmed = (state_confirmed(initial, applied) and
+                         state_confirmed(initial, {"applied": True, "state": initial_observed}))
+    gate_reason = report.get("input_gate_reason")
+    input_trace = report.get("input_trace")
+    complete = result["ok"] and report.get("status") == "completed"
+    preview_complete = preview and result["ok"] and report.get("status") == "preview_completed"
+    if complete:
+        verdict, rows = evaluate(state, assertions, initial, applied if initial_confirmed else {},
+                                 inputs=input_trace if isinstance(input_trace, list) else None)
+    elif preview_complete:
+        verdict, rows = "inconclusive", []
+    else:
+        rejected = report.get("status") == "setup_rejected" or report.get("rejection")
+        verdict, rows = ("rejected" if rejected else "execution_error"), []
+    details = {"playtest_result": verdict, "assertions": rows,
+               "initial_state_requested": initial, "initial_state_applied": applied,
+               "initial_state_confirmed": initial_confirmed, "initial_observed_state": initial_observed,
+               "input_gate_reason": gate_reason, "execution_status": report.get("status"), "observed_state": state,
+               "executed_actions": report.get("executed_actions", []), "actual_inputs": report.get("input_trace", []),
+               "requested_actions": actions}
+    if report:
+        report.update(details)
+        temp_report = report_path.with_suffix(".tmp")
+        temp_report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        temp_report.replace(report_path)
+    return {**details, "ok": complete or preview_complete, "mode": "record", "output_dir": str(take),
+            "report": report or None, "report_path": str(report_path) if report else None,
+            "artifacts": artifacts, "diagnostics": result["diagnostics"], "log": result["log"],
+            "frames": report.get("frames"), "video": report.get("video"),
+            "error": None if complete or preview_complete else (gate_reason or report.get("rejection") or report.get("crash")
+                      or result.get("error") or "Incomplete browser recording; see recorder.log")}
 
-    @staticmethod
-    def _fail(message: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
-        return ThreeOperationResult.failure(_OPERATION, message, payload=payload).to_dict()
+
+def _last_json(output: str) -> dict:
+    for line in reversed((output or "").splitlines()):
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                data = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(data, dict):
+                return data
+    return {}

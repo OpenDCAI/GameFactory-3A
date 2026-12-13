@@ -22,4 +22,4 @@ if ! command -v node >/dev/null 2>&1; then
   exit 127
 fi
 
-exec "${PYTHON_BIN}" -m engine_adapters.three_js.cli run "$@"
+exec "${PYTHON_BIN}" -m legacy_engine_adapters.three_js.cli run "$@"

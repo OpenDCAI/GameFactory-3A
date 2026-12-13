@@ -4,23 +4,18 @@ Adapter-owned runtime for generated three.js Gameplay Packages. Gameplay owns
 entities, input mappings, combat and scoring; the framework owns rendering,
 sessions, assets, input transport, animation, queries and presentation.
 
-## Install and import
+## Reference and import
 
-Install through the adapter, not by copying files:
-
-```python
-from engine_adapters.three_js import ThreeClient
-
-three = ThreeClient(project_path="<project_path>")
-three.plugin.install_framework()
-```
+Reference this package's source code directly, or vendor the needed modules (or
+the package) into the game repository rather than installing it through a Python
+plugin client. When vendoring `@a3game/playable`, align the project's `three`
+peer dependency (`>=0.185.0 <0.186.0`):
 
 ```js
 import { A3GameRuntimeHost, bootA3GameRuntime } from '@a3game/playable';
 ```
 
-Use public exports, not deep `src/` imports. `three` is a host-supplied peer
-dependency. The export list is in `engine_adapters/three_js/plugin/A3GamePlayable/src/index.js`;
+The public export list is in `engine_adapters/three_js/plugin/A3GamePlayable/src/index.js`;
 API guidance is in `agent_skills/engine_context/three_js_api.md`.
 Runnable Gameplay Packages are in `engine_adapters/three_js/examples/`.
 

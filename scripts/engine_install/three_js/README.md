@@ -3,10 +3,10 @@
 These launchers are thin wrappers around the public
 `ThreeClient(api_version="v1")` API.
 
-Python implementation lives in `engine_adapters/three_js/cli.py`:
+Python implementation lives in `legacy_engine_adapters/three_js/cli.py`:
 
 ```text
-scripts/three_js/*.sh or *.cmd -> engine_adapters.three_js.cli -> ThreeClient
+scripts/three_js/*.sh or *.cmd -> legacy_engine_adapters.three_js.cli -> ThreeClient
 ```
 
 ## Toolchain
@@ -123,6 +123,6 @@ Platform gateway and browser serving are not started by these scripts.
 ## Boundaries
 
 These launchers only call public namespaces. They never touch
-`engine_adapters.three_js._internal`, never run bare `npm` commands
+`legacy_engine_adapters.three_js._internal`, never run bare `npm` commands
 against a project, and never write into a generated project's
 `packages/` tree — `three.plugin.install` owns that.

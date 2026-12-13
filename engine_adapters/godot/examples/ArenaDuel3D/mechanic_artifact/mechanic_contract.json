@@ -1,0 +1,27 @@
+{
+  "schema_version": "gamefactory3a.mechanic_contract.v1",
+  "contract_version": 1,
+  "gameplay_module": "ArenaDuel",
+  "public_api_paths": [
+    "project/mechanic/runtime_adapter.gd"
+  ],
+  "state": {
+    "match_state": "String",
+    "round_number": "int",
+    "left_hp": "int",
+    "right_hp": "int",
+    "left_score": "int",
+    "right_score": "int",
+    "paused": "bool"
+  },
+  "events": [
+    "fight_started",
+    "round_started",
+    "round_ended"
+  ],
+  "commands": [
+    "start_match",
+    "restart_match",
+    "set_paused"
+  ]
+}

@@ -52,10 +52,16 @@ prove clearance for the camera volume. Do not add an unrelated engine dependency
 
 ## Existing Three.js implementation
 
-Public exports: `A3GameFeedback`, `A3GameCameraRig` and
-`A3GameActionCameraDirector` from `@a3game/playable`.
-Read the [implementation](../../engine_adapters/three_js/plugin/A3GamePlayable/src/engine/game-feel.js)
-and [framework contract](../../engine_adapters/three_js/plugin/A3GamePlayable/README.md) before using them. The arena fighter boot example consumes
+Optional Three.js reference code under `engine_adapters/three_js/plugin/A3GamePlayable/`
+provides `A3GameFeedback`, `A3GameCameraRig` and `A3GameActionCameraDirector`.
+Reference or adapt the source directly—or vendor the package into the game
+repository—instead of installing it through a plugin client. Read
+[game-feel.js](../../engine_adapters/three_js/plugin/A3GamePlayable/src/engine/game-feel.js),
+[action-camera.js](../../engine_adapters/three_js/plugin/A3GamePlayable/src/engine/action-camera.js),
+and the [framework contract](../../engine_adapters/three_js/plugin/A3GamePlayable/README.md)
+before opting in. The package currently targets Three.js `>=0.185.0 <0.186.0`,
+while the minimal adapter template uses `^0.170.0`; align and verify the project's
+Three.js version if you vendor the package. The arena fighter boot example consumes
 confirmed `damaged` events, follows the local player after simulation and exposes
 settings/pause/resume/dispose. The reusable rig supports offset/FOV shot changes
 and an optional center-line blocker query, not a full collision sweep.

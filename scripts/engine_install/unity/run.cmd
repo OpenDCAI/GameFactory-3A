@@ -6,4 +6,4 @@ set REPO_ROOT=%SCRIPT_DIR%..\..\..
 set PYTHONPATH=%REPO_ROOT%;%PYTHONPATH%
 set PYTHON=%A3GAME_PYTHON%
 if "%PYTHON%"=="" set PYTHON=python
-"%PYTHON%" -m engine_adapters.unity3d.cli run %*
+"%PYTHON%" -m legacy_engine_adapters.unity3d.cli run %*

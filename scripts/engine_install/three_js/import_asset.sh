@@ -17,4 +17,4 @@ if [[ -z "${PYTHON_BIN}" ]]; then
   fi
 fi
 
-exec "${PYTHON_BIN}" -m engine_adapters.three_js.cli import-asset "$@"
+exec "${PYTHON_BIN}" -m legacy_engine_adapters.three_js.cli import-asset "$@"

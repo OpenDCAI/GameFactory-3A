@@ -1,119 +1,56 @@
-# engine_adapters/
+# 精简版引擎 Adapter
 
-Engine-side reference code — **fed to the LLM as context** when generating
-mechanic / UI code, and used at runtime for RPC-style asset delivery.
+按 [引擎参考](../agent_skills/engine_context/engine_overview.md) 选择一个引擎。游戏使用原生 API。Python Client、CLI 和 MCP 只用于工程外自动化。三种入口默认创建原生工程；框架需显式选择。Unity 新工程可传 `install_dependencies=true` 加入 glTFast。Three.js 新工程默认安装依赖，含 Playwright。
 
-## Sub-directories
+MCP 根据 `project.engine` 分派 `create_project`、`build_game`、`run_game`、`import_asset`、`bind_asset` 和 `playtest`。`engine_adapters/browser_serving` 已适配新版 `engine_adapters`（支持 Three.js、Godot Web、Unity WebGL、UE5 Pixel Streaming 原生工程直连浏览器游玩）。旧安装脚本、`operators/gen_3d_object/funcs/asset_import.py`、VFX 技能及部分历史测试仍使用 [兼容包](../legacy_engine_adapters/README.md)。Unity 旧示例依赖旧版 `A3GameRuntime`，不作为新版原生验收入口。
 
-| Directory   | Contents                                                   |
-|-------------|------------------------------------------------------------|
-| `ue5/`      | UE5 Blueprint templates, C++ modules, Python-remote scripts, importer helpers |
-| `unity3d/`  | Unity3D C# templates, Editor scripts, PackageManager manifests |
-| `godot/`    | Godot 4 public Client, full GDScript runtime plugin, import/export/test helpers, native gameplay references |
-| `blender/`  | Blender Python (`bpy`) importers, headless render, `game/` kit, `examples/` genre mechanics, `playtest/` recording |
-| `three_js/` | Web runtime: `ThreeClient` Python API, `A3GamePlayable` JS framework, glTF loaders, scene scaffolds, HUD overlays |
+## 启动
 
-`ue5/`, `unity3d/`, `godot/`, and `three_js/` implement the full versioned
-Client contract. Each exposes exactly one public Python entry point —
-`UEClient`, `UnityClient`, `GodotClient`, or `ThreeClient` — with the same eleven namespaces and the
-same `{ok, operation, artifacts, diagnostics, warnings, errors, payload}`
-result shape, so Pipeline code can switch engines without branching.
-
-Each also ships an adapter-owned runtime framework that generated
-gameplay extends but never edits:
-
-| Adapter | Framework | Generated gameplay lives in |
-|---------|-----------|------------------------------|
-| `ue5/` | `A3GamePlayable` UE plugin (C++ contracts) | a project-local Gameplay Plugin |
-| `unity3d/` | `A3GameRuntime` Unity package (C# contracts) | project-local gameplay scripts and assemblies |
-| `godot/` | `A3GamePlayable` Godot addon (GDScript contracts and UDP session bridge) | a project-local addon or game script tree |
-| `three_js/` | `A3GamePlayable` npm package `@a3game/playable` | a project-local Gameplay Package under `packages/` |
-| `blender/` | `engine_adapters/blender/game` (Python kit) | a project-local `game.py`; reference copies in `blender/examples/` |
-
-`three_js/` exposes `ThreeClient`; `blender/` exposes `BlenderClient` the
-same way. Playtest recording is `client.playtest.record(...)` on either.
-
-See `three_js/MIGRATION_INVENTORY.md` for why the three.js framework also
-owns renderer, frame loop, input, animation, and collision scaffolding
-that Unreal supplies natively.
-
-Genre mechanics for Blender live under `blender/examples/`, next to
-`ue5/examples/` and `unity3d/examples/`. That keeps engine-owned samples
-out of shared `test_data/test_samples/` until a later merge.
-
-The LLM is expected to *reference / extend* these files rather than write engine
-code from scratch, which improves compile-rate and reduces hallucinated APIs.
-
-## Importing generated assets
-
-Each engine has an `import_generated/` sub-directory: the bridge from what
-`models/` produced to something the engine can actually use. It is deliberately
-separate from the engine interface functions above — one is "how the engine
-does X", the other is "how our artifacts get in".
-
-| Path | Runs where |
-|------|-----------|
-| `ue5/import_generated/import_mesh.py` | Unreal's Python |
-| `unity3d/import_generated/ImportGeneratedMesh.cs` | Unity Editor (`Assets/Editor/`) |
-| `godot/` public `GodotClient.assets` API | host Python launches Godot 4 `--headless --import` after safe staging |
-| `three_js/import_generated/import_mesh.mjs` | host Node, with the project's `three` installed |
-| `blender/import_generated/import_mesh.py` | a `bpy` interpreter (Blender app or the pip wheel) |
-| `scripts/import_generated_asset.py` | host Python — finds the editor, launches any importer, reads its JSON report |
+从仓库根目录执行，MCP 需要 Python 3.10+ 和 `mcp` SDK。原生操作需要项目对应的引擎。CLI 可独立于 MCP SDK 执行。
 
 ```bash
-python scripts/import_generated_asset.py --engine both \
-    --summary test_data/outputs/<game>/<run>/3d_object_results_summary.json
+python -m pip install -r engine_adapters/requirements.txt
+export A3GAME_GODOT_EXECUTABLE=/absolute/path/to/godot4
+python -m engine_adapters
 ```
 
-`--engine both` is UE5 + Unity; `--engine all` adds Godot and Blender. The
-compatibility launcher accepts the same
-`--usage {asset,vfx_standalone,vfx_particle}` tier and writes an engine-specific
-JSON report. Godot reports the staged `res://` resource, actual native class,
-load/instantiation result, animations and skeleton paths, source size, available
-GLB triangle data, warnings, and editor process evidence. See each directory's
-README.
+例如在 MCP 客户端中将 `command` 配置为安装了 SDK 的 Python 绝对路径、`args` 配置为 `["-m", "engine_adapters"]`，工作目录设为仓库根目录，并在环境变量中传入引擎路径。该进程使用 stdio，不是 HTTP 服务。
 
-Prerequisites: Unity needs `com.unity.cloud.gltfast` in the project; UE needs the
-`PythonScriptPlugin` enabled, and is driven through the full editor rather than a
-commandlet (the UE README explains why). Blender needs no project or licence, and
-`pip install bpy` satisfies it if no application is installed. Install/reuse a
-pinned Godot 4 editor with `scripts/engine_install/godot/install.sh --json` or
-`install.cmd --json`; it verifies the official SHA-512 and exact engine version.
-Godot host code supports Python 3.8+ and does not require Python 3.12. Set
-`A3GAME_GODOT_EXECUTABLE` and `A3GAME_GODOT_PROJECT`, or pass the corresponding
-CLI options. The executable fallback order is `A3GAME_GODOT`, legacy
-`AAAGF_GODOT`, then `PATH`.
-Godot material binding also runs an adapter-owned SceneTree script and succeeds
-only after bound `PackedScene` files with changed `MeshInstance3D` nodes are
-reported and persisted.
+## CLI 和生成资产
 
-## Worlds
-
-A Hunyuan-WorldPlay export is a Gaussian-splat PLY plus loose polygon PLYs, not a
-mesh file, and the polygons come out as a triangle soup: no shared vertices,
-cracks between parts, mixed winding. `scripts/prepare_world_asset.py` fuses and
-repairs it into one continuous `world.glb` that the importers above take like any
-other asset. It needs no engine and no Blender.
+CLI 和 MCP 调用相同的引擎实现。`run` 随 CLI 运行，按 Ctrl-C 停止。需要按 `instance_id` 查询和停止时，通过同一个 MCP 会话操作。
 
 ```bash
-python scripts/prepare_world_asset.py --src <export_dir> --out out/world --up z
+python -m engine_adapters.cli three_js create-project --project /absolute/game
+python -m engine_adapters.cli three_js import-asset --project /absolute/game \
+  --asset-type model --descriptor /absolute/descriptor.json
+python -m engine_adapters.cli three_js run --project /absolute/game \
+  --args '{"mode":"dev_server","open_browser":true}'
+python -m pipeline.code_gen.playtest.run --engine unity3d --project /absolute/game \
+  --action-plan /absolute/plan.json --timeout 300
 ```
 
-## Walking around one
+资产描述符使用 `game_id`、`task_id`、可选的 `run_id` 和 `task_kind`，以及如 `glb_path` 或 `retargeted_fbx_path` 的 `artifact_key`。
 
-`blender/runtime/` is a Blender process that stays up and takes JSON commands
-over UDP — spawn a character, drive it, trigger effects, render the scene as it
-stands. It is for the questions an import report cannot settle: whether a
-repaired world is passable, whether the floor is where the spawn point is.
+没有标准任务目录的归档可直接传本地绝对路径。`import-asset` 用 `--source` 指定本地文件，用 `--descriptor` 指定任务描述符，二选一。
+
+Unity `playtest` 支持 `scenario.input_backend="input_system"`，适用于启用了 Input System 并通过它读取键盘的项目（macOS 鼠标事件需使用默认的 `system_events` + Quartz）。使用 `action_bindings` 声明动作对应的键，录制报告会保留 Unity 读回的实际按键和每次录制的文件。Unity FBX `avatar`/`motion` 导入支持 `options.humanoid`（bool）与 `options.avatar`（源 Humanoid Avatar 的 `Assets/...fbx` 路径），默认不传即按 Generic rig 导入。Unity 原生场景资源包使用 `import_asset(asset_type="scene")`。包里有多个场景时，在 `options.entry_asset` 指定 `Assets/...unity`。
+
+Three.js `playtest` 原始计划中，顶层或动作级 `hold` 仅用于持续按住型按键动作（如 `KeyW`→`forward` 移动），不要对点按型动作（如 `Space`→`attack`/`jump`）同时写 `hold`。
+
+UE5 `build_game(mode="package")` 调用 UAT，按项目的默认地图配置 Cook，归档到 `output` 或本次构建目录，返回可用于 `run_game(mode="player")` 和 `playtest` 的 `build_path`。首次 Cook 会编译 Shader。打包模式默认等待 1800 秒。macOS App Sandbox 签名包首次启动时创建容器，可先通过 `run_game(mode="player")` 启停，再传相同 `build_path` 给 `playtest`。
+
+Godot 本地场景包使用 `import_asset(asset_type="scene", options={"entrypoint":"levels/main.tscn"})`，`source` 是目录的绝对路径或 pipeline descriptor。只有一个 `.tscn` 时可不传 `entrypoint`。返回的 `resource_id` 可作为 `run_game` 的 `main_scene`。例如：
 
 ```bash
-python -m engine_adapters.blender.runtime.serve --port 30021
-python -m engine_adapters.blender.runtime.send_command \
-    engine_adapters/blender/runtime/examples/walk_a_generated_world.json
+python -m engine_adapters.godot --project /absolute/game import-asset \
+  --source /absolute/scene-bundle --asset-type scene --entrypoint levels/main.tscn
 ```
 
-The server needs `bpy`; the sender needs nothing, so a session on a render box
-can be driven from anywhere.
+UE5 本地场景清单使用 `import_asset(asset_type="scene", options={"map_path":"/Game/Maps/Layout"})`，返回可传给 `main_scene` 的地图资源 ID。同名地图不会覆盖。
 
-Per-engine API notes that go straight into the agent's context live separately in
-`agent_skills/engine_context/{ue5,unity3d,godot,blender,three_js}_api.md`.
+Blender 的 `audio` 和 `cg_video` 导入会用 Blender 原生 API 读取媒体。绑定音频时用 `scene.blend::Speaker`，绑定视频时指定 mesh，并用 `options.node` 选择其活动材质的 Image Texture 节点。操作保存并读回引用，不接管播放时机。
+
+## 复验
+
+先核对实际引擎版本和项目路径，再验证导入、构建、启动与[试玩](../agent_skills/engine_context/playtest.md)。UE 打包试玩前需显式启用录制插件，见 [UE 交付说明](../agent_skills/engine_context/ue5_api.md)。`ok` 仅表示操作完成；CLI 试玩结论看 `playtest_result`，Client 看 `data.verdict`。`dry_run` 不能代替实际运行。单独在仓库外重建并启动游戏，验证其不依赖本仓库。

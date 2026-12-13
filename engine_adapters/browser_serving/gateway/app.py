@@ -68,7 +68,15 @@ class AssetInspectPayload(BaseModel):
 
 
 class SessionCreatePayload(BaseModel):
-    engine: str = "ue5"
+    engine: str = ""
+    project_path: str = ""
+    mode: str = ""
+    build_path: str = ""
+    map_path: str = ""
+    preset: str = ""
+    config: str = ""
+    rebuild: bool | None = None
+    dry_run: bool | None = None
     user_id: str = ""
     participant_id: str = ""
     character: dict[str, Any] = Field(default_factory=dict)
@@ -214,20 +222,18 @@ def create_app(
     if service is None:
         if backends is None:
             from ..backends import (
-                create_ue5_example_backend,
-                create_unity3d_example_backend,
-                create_godot_example_backend,
+                create_godot_backend,
+                create_three_js_backend,
+                create_ue5_backend,
+                create_unity3d_backend,
             )
 
-            backends = []
-            if resolved_config.ue_project or resolved_config.ue_root:
-                backends.append(create_ue5_example_backend(resolved_config))
-            if resolved_config.unity_project or resolved_config.unity_root:
-                backends.append(create_unity3d_example_backend(resolved_config))
-            if resolved_config.godot_project or resolved_config.godot_executable:
-                backends.append(create_godot_example_backend(resolved_config))
-            if not backends:
-                backends = [create_ue5_example_backend(resolved_config)]
+            backends = [
+                create_three_js_backend(resolved_config),
+                create_godot_backend(resolved_config),
+                create_unity3d_backend(resolved_config),
+                create_ue5_backend(resolved_config),
+            ]
         service = BrowserServingService(
             EngineRegistry(backends),
             resolved_config,
@@ -420,16 +426,48 @@ def create_app(
 
     @app.post("/api/sessions")
     def create_session(request: SessionCreatePayload) -> dict[str, Any]:
+        selected_engine = request.engine or resolved_config.default_engine
+        merged_options = dict(request.options)
+        for key, value in (
+            ("project_path", request.project_path),
+            ("mode", request.mode),
+            ("build_path", request.build_path),
+            ("map_path", request.map_path),
+            ("preset", request.preset),
+            ("config", request.config),
+            ("rebuild", request.rebuild),
+            ("dry_run", request.dry_run),
+        ):
+            if value not in (None, ""):
+                merged_options.setdefault(key, value)
         return service.call_session(
-            request.engine,
+            selected_engine,
             "create_session",
             {
+                "project_path": request.project_path,
+                "mode": request.mode,
+                "build_path": request.build_path,
+                "map_path": request.map_path,
+                "preset": request.preset,
+                "config": request.config,
+                "rebuild": request.rebuild,
+                "dry_run": request.dry_run,
                 "user_id": request.user_id,
                 "participant_id": request.participant_id,
                 "character": dict(request.character),
-                "options": dict(request.options),
+                "options": merged_options,
             },
         )
+
+    @app.on_event("shutdown")
+    def _shutdown_backends() -> None:
+        for backend in service.registry.list():
+            close = getattr(backend, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:
+                    pass
 
     @app.get("/api/sessions")
     def list_sessions(engine: str = "ue5") -> dict[str, Any]:

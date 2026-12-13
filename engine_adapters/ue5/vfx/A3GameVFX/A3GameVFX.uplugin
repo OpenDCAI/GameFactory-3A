@@ -1,0 +1,9 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "FriendlyName": "A3 Game VFX",
+  "EnabledByDefault": true,
+  "CanContainContent": false,
+  "Modules": [{"Name": "A3GameVFX", "Type": "Runtime", "LoadingPhase": "Default"}],
+  "Plugins": [{"Name": "Niagara", "Enabled": true}]
+}

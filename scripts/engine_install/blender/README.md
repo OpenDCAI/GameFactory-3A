@@ -1,6 +1,6 @@
 # Blender for the mechanic pipeline
 
-What `engine_adapters/blender/` needs before it runs, why each piece is needed,
+What `legacy_engine_adapters/blender/` needs before it runs, why each piece is needed,
 and the failure signature it produces when it is missing. The companion script
 `blender_install.sh` does all of this non-interactively; this file is the
 reference for deciding *what* to install and for reading an error.
@@ -90,7 +90,7 @@ mkdir -p "$XDG_CACHE_HOME" "$TMPDIR"
 ```bash
 "$AAAGF_TOOLS_DIR/envs/xvfb/bin/Xvfb" :99 -screen 0 1280x720x24 &
 DISPLAY=:99 "$BLENDER" --factory-startup \
-    --python engine_adapters/blender/examples/FPSExample/game.py -- --play
+    --python legacy_engine_adapters/blender/examples/FPSExample/game.py -- --play
 ```
 
 This is for smoke-testing that the input path works, not for playing: software
@@ -130,18 +130,18 @@ A ladder, so a failure says which layer broke:
 ```bash
 "$BLENDER" --version                                    # 1. loader + libs
 "$BLENDER" -b --factory-startup --python-expr "import bpy; print(bpy.app.version_string)"
-python -c "import sys; sys.path.insert(0,'.'); import engine_adapters.blender.game"  # 3. import only
+python -c "import sys; sys.path.insert(0,'.'); import legacy_engine_adapters.blender.game"  # 3. import only
 
 # 4. end to end, no render: writes demo_outputs/events.json in a few seconds
 "$BLENDER" -b --factory-startup \
-    --python engine_adapters/blender/examples/FPSExample/game.py -- \
+    --python legacy_engine_adapters/blender/examples/FPSExample/game.py -- \
     --out-dir /tmp/aaagf_check --no-render
 ```
 
 Step 3 is expected to work with no Blender at all — the package is import-safe so
 that the launcher and `test/` can read its constants on a bare Python.
 
-Step 4 needs `engine_adapters/blender/examples/`. Without it, the runtime is
+Step 4 needs `legacy_engine_adapters/blender/examples/`. Without it, the runtime is
 installed correctly but has no mechanic to run.
 
 ## Assets are optional

@@ -22,9 +22,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from engine_adapters.godot import GodotClient
-from engine_adapters.godot._internal import godot_import_error_lines
-from engine_adapters.godot.contracts import GodotOperationResult
+from legacy_engine_adapters.godot import GodotClient
+from legacy_engine_adapters.godot._internal import godot_import_error_lines
+from legacy_engine_adapters.godot.contracts import GodotOperationResult
 from pipeline.common import paths
 from pipeline.common.code_mapping import (
     normalize_engine_id,
@@ -583,10 +583,10 @@ class GodotAdapterTests(unittest.TestCase):
             return tuple(positional + keyword_only), tuple(keyword_only)
 
         clients = (
-            (Path("engine_adapters/ue5/world/client.py"), "UEWorldClient"),
-            (Path("engine_adapters/unity3d/world/client.py"), "UnityWorldClient"),
-            (Path("engine_adapters/three_js/world/client.py"), "ThreeWorldClient"),
-            (Path("engine_adapters/godot/world/client.py"), "GodotWorldClient"),
+            (Path("legacy_engine_adapters/ue5/world/client.py"), "UEWorldClient"),
+            (Path("legacy_engine_adapters/unity3d/world/client.py"), "UnityWorldClient"),
+            (Path("legacy_engine_adapters/three_js/world/client.py"), "ThreeWorldClient"),
+            (Path("legacy_engine_adapters/godot/world/client.py"), "GodotWorldClient"),
         )
         for path, class_name in clients:
             with self.subTest(client=class_name, method="create_draft"):
@@ -1458,7 +1458,7 @@ class GodotAdapterTests(unittest.TestCase):
                     environment.pop(name, None)
                 environment.update(overrides)
                 process = subprocess.run(
-                    [sys.executable, "-m", "engine_adapters.godot", *arguments],
+                    [sys.executable, "-m", "legacy_engine_adapters.godot", *arguments],
                     cwd=Path(__file__).resolve().parents[1],
                     env=environment,
                     capture_output=True,
@@ -2320,7 +2320,7 @@ class GodotAdapterTests(unittest.TestCase):
         output = self.project / "builds" / "first.app"
         project_file = self.project / "project.godot"
         original_project = project_file.read_bytes()
-        from engine_adapters.godot.build import client as build_module
+        from legacy_engine_adapters.godot.build import client as build_module
 
         real_run = build_module.GodotTransport.run
 
@@ -2388,7 +2388,7 @@ class GodotAdapterTests(unittest.TestCase):
             ),
             "external": outside,
         }
-        from engine_adapters.godot.build import client as build_module
+        from legacy_engine_adapters.godot.build import client as build_module
 
         real_run = build_module.GodotTransport.run
         for label, protected_target in protected_targets.items():
@@ -2548,7 +2548,7 @@ class GodotAdapterTests(unittest.TestCase):
         manifest = Path(seeded["payload"]["export_manifest_path"])
         original_manifest = manifest.read_bytes()
 
-        from engine_adapters.godot.build import client as build_module
+        from legacy_engine_adapters.godot.build import client as build_module
 
         real_run = build_module.GodotTransport.run
 
@@ -2774,7 +2774,7 @@ class GodotAdapterTests(unittest.TestCase):
                         self.assert_result(result, ok=False)
             run.assert_not_called()
 
-        from engine_adapters.godot.build import client as build_module
+        from legacy_engine_adapters.godot.build import client as build_module
 
         raced_output = self.project / "builds" / "raced.x86_64"
         real_run = build_module.GodotTransport.run
@@ -2892,7 +2892,7 @@ class GodotAdapterTests(unittest.TestCase):
                 web_output.with_suffix(".png"),
             )
         }
-        from engine_adapters.godot.build import client as build_module
+        from legacy_engine_adapters.godot.build import client as build_module
 
         real_move = build_module.shutil.move
 
@@ -3012,7 +3012,7 @@ class GodotAdapterTests(unittest.TestCase):
         )
         marker = self.project / "addons" / "a3game_playable" / "user-marker.txt"
         marker.write_text("preserve", encoding="utf-8")
-        from engine_adapters.godot.plugin import client as plugin_module
+        from legacy_engine_adapters.godot.plugin import client as plugin_module
 
         with mock.patch.object(
             plugin_module, "_enable_plugin", side_effect=RuntimeError("forced")
@@ -3085,7 +3085,7 @@ class GodotAdapterTests(unittest.TestCase):
             import_timeout=5,
         )
 
-        from engine_adapters.godot.plugin import client as plugin_module
+        from legacy_engine_adapters.godot.plugin import client as plugin_module
 
         original_run = plugin_module.GodotTransport.run
         validation_roots: list[Path] = []
@@ -3238,7 +3238,7 @@ class GodotAdapterTests(unittest.TestCase):
             encoding="utf-8",
         )
         project_before_failure = project_file.read_bytes()
-        from engine_adapters.godot.plugin import client as plugin_module
+        from legacy_engine_adapters.godot.plugin import client as plugin_module
 
         with mock.patch.object(
             plugin_module,
@@ -3467,7 +3467,7 @@ class GodotAdapterTests(unittest.TestCase):
                     encoding="utf-8",
                 )
                 project_before_failure = project_file.read_bytes()
-                from engine_adapters.godot.plugin import client as plugin_module
+                from legacy_engine_adapters.godot.plugin import client as plugin_module
 
                 with mock.patch.object(
                     plugin_module,
@@ -3841,7 +3841,7 @@ class GodotAdapterTests(unittest.TestCase):
             {"src/plugin.gd": "@tool\nextends EditorPlugin\n"},
         )
 
-        from engine_adapters.godot.plugin import client as plugin_module
+        from legacy_engine_adapters.godot.plugin import client as plugin_module
 
         original_validation = plugin_module._validate_plugin_with_godot
         raced_target = self.project / "addons" / "raced_addon"
@@ -4895,7 +4895,7 @@ class GodotAdapterTests(unittest.TestCase):
         ).encode()
         registry_path.write_bytes(valid)
         with mock.patch(
-            "engine_adapters.godot._internal.registry.read_managed_text",
+            "legacy_engine_adapters.godot._internal.registry.read_managed_text",
             side_effect=OSError("forced registry read failure"),
         ), mock.patch.object(
             self.client.assets._registry, "_write"
@@ -5865,7 +5865,7 @@ class GodotAdapterTests(unittest.TestCase):
                     self.assertEqual("nan", normalized["nested"]["not_finite"])
 
     def test_runtime_process_launch_group_settings_are_cross_platform(self) -> None:
-        from engine_adapters.godot._internal import transport as transport_module
+        from legacy_engine_adapters.godot._internal import transport as transport_module
 
         with mock.patch.object(transport_module.os, "name", "posix"):
             self.assertEqual(
@@ -6387,7 +6387,7 @@ class GodotAdapterTests(unittest.TestCase):
         ):
             self.assertFalse((wrapper_root / removed).exists())
         readme = (wrapper_root / "README.md").read_text(encoding="utf-8")
-        self.assertIn("engine_adapters.godot", readme)
+        self.assertIn("legacy_engine_adapters.godot", readme)
         self.assertIn("create-project", readme)
         self.assertIn("import-asset", readme)
         self.assertIn("launch-game", readme)
@@ -6398,7 +6398,7 @@ class GodotAdapterTests(unittest.TestCase):
     def test_reference_examples_cover_requested_camera_genres_and_real_import(
         self,
     ) -> None:
-        examples_root = Path("engine_adapters/godot/examples")
+        examples_root = Path("legacy_engine_adapters/godot/examples")
         expected = {
             "FpsArena3D": ("first_person", "fps", "game404"),
             "ArenaDuel3D": (
@@ -6465,7 +6465,7 @@ class GodotAdapterTests(unittest.TestCase):
     def test_real_godot_reference_actor_satisfies_avatar_and_motion_contracts(
         self,
     ) -> None:
-        source = Path("engine_adapters/godot/examples/RpgExplorer3D").resolve()
+        source = Path("legacy_engine_adapters/godot/examples/RpgExplorer3D").resolve()
         project = self.root / "RpgExplorer3D"
         shutil.copytree(source, project, ignore=shutil.ignore_patterns(".godot"))
         executable = Path(REAL_GODOT).expanduser().resolve(strict=True)
@@ -6708,7 +6708,7 @@ class GodotAdapterTests(unittest.TestCase):
         self.assertFalse(outside_import.exists())
 
     def test_compatibility_godot_executable_priority_matches_client(self) -> None:
-        from engine_adapters.godot.config import GodotClientConfig
+        from legacy_engine_adapters.godot.config import GodotClientConfig
         from scripts import import_generated_asset as compatibility
 
         explicit = self.root / "explicit-godot"

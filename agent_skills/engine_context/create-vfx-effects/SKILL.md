@@ -11,7 +11,7 @@ are fallbacks for projects without a suitable asset.
 
 ## Select The Engine
 
-- For UE5, read `<REPO_PATH>/engine_adapters/ue5/vfx/vfx_functions.py` and call its Python API
+- For UE5, read `<REPO_PATH>/engine_adapters/ue5/vfx/editor/vfx_functions.py` and call its Python API
   inside Unreal Editor.
 - For Unity, read
   `<REPO_PATH>/engine_adapters/unity3d/vfx/Runtime/A3Game_VFX.cs`. Copy it under the

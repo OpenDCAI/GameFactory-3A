@@ -17,5 +17,5 @@ if [[ -z "${PYTHON_BIN}" ]]; then
   fi
 fi
 
-exec "${PYTHON_BIN}" -m engine_adapters.ue5.cli \
+exec "${PYTHON_BIN}" -m legacy_engine_adapters.ue5.cli \
   create-project "$@"

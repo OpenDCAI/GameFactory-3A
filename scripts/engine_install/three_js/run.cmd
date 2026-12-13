@@ -16,5 +16,5 @@ if errorlevel 1 (
   exit /b 127
 )
 
-"%PYTHON_BIN%" -m engine_adapters.three_js.cli run %*
+"%PYTHON_BIN%" -m legacy_engine_adapters.three_js.cli run %*
 exit /b %ERRORLEVEL%

@@ -122,26 +122,6 @@ marker system, economy, or network order protocol. Runtime snapshots are full
 diagnostic state, not fog-filtered client messages. The rig clamps its focus,
 not the entire view footprint. Imported Worlds need matching ground queries.
 
-## Installing one as a starting point
-
-```python
-from engine_adapters.three_js import ThreeClient
-
-three = ThreeClient(project_path="/path/to/project")
-three.plugin.install(
-    {
-        "game_id": "my_game",
-        "run_id": "default",
-        "task_kind": "mechanic",
-        "task_id": "gameplay_package",
-    }
-)
-```
-
-`plugin.install` consumes a repository task identity, not a path inside
-this directory. Copying an example by hand bypasses the registry and the
-dependency synchronization that `plugin.install` performs.
-
 ## Optional camera fixtures
 
 | Directory | Purpose |

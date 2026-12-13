@@ -126,53 +126,62 @@ def import_asset(
 
     from engine_adapters.three_js import ThreeClient
 
-    client = ThreeClient(project_path=str(project_file))
-    options: dict[str, Any] = {
-        "asset_id": asset_id,
-        "replace_existing": True,
-    }
+    orientation: dict[str, Any] = {}
     if forward_axis:
-        options["forward_axis"] = forward_axis
-        options["verified_by"] = verified_by or "declared"
+        orientation["forward_axis"] = forward_axis
+        orientation["verified_by"] = verified_by or "declared"
     elif verified_by:
-        options["verified_by"] = verified_by
-    if scale_hint_metres:
-        options["scale_hint_metres"] = float(scale_hint_metres)
-    if notes:
-        options["notes"] = notes
+        orientation["verified_by"] = verified_by
 
-    result = client.assets.import_asset(
-        {
-            "game_id": game_id,
-            "run_id": run_id,
-            "task_kind": TASK_KIND,
-            "task_id": task_id,
-            "artifact_key": "glb_path",
-        },
-        str(asset_type or "prop").strip().lower(),
-        options=options,
-    )
+    metadata: dict[str, Any] = {"asset_id": asset_id}
+    if orientation:
+        metadata["orientation"] = orientation
+    if scale_hint_metres:
+        metadata["scale_hint_metres"] = float(scale_hint_metres)
+    if notes:
+        metadata["notes"] = notes
+
+    descriptor = {
+        "game_id": game_id,
+        "run_id": run_id,
+        "task_kind": TASK_KIND,
+        "task_id": task_id,
+        "artifact_key": "glb_path",
+    }
+    with ThreeClient(str(project_file)) as client:
+        result = client.assets.import_assets(
+            [
+                {
+                    "path": descriptor,
+                    "kind": str(asset_type or "prop").strip().lower(),
+                    "options": {"metadata": metadata},
+                }
+            ]
+        )
+
     outcome["project_file"] = str(project_file)
-    outcome["warnings"] = list(result.get("warnings") or [])
+    diagnostics = list(result.get("diagnostics") or [])
+    outcome["warnings"] = [
+        str(row.get("message") or row)
+        for row in diagnostics
+        if isinstance(row, dict) and row.get("severity") == "warning"
+    ]
     if not result.get("ok"):
-        outcome["errors"] = list(result.get("errors") or [])
+        outcome["errors"] = [
+            str(row.get("message") or row)
+            for row in diagnostics
+            if not isinstance(row, dict) or row.get("severity") != "warning"
+        ] or ["Three.js asset import failed"]
         return outcome
 
-    payload = result.get("payload") or {}
+    items = (result.get("data") or {}).get("items") or []
+    first = items[0] if items and isinstance(items[0], dict) else {}
     outcome["imported"] = True
-    outcome["backend_path"] = str(payload.get("backend_path") or "")
-    outcome["orientation"] = dict(payload.get("orientation") or {})
+    outcome["backend_path"] = str(first.get("resource_id") or first.get("path") or "")
+    outcome["orientation"] = orientation
 
     if preview:
-        # Produced in the same pass as the import, because the decision an
-        # agent has to make is cheapest while the asset is still fresh.
-        report = client.preview.orientation_report(asset_id)
-        if report.get("ok"):
-            outcome["preview_sheet"] = str(
-                (report.get("payload") or {}).get("contact_sheet") or ""
-            )
-        else:
-            outcome["warnings"].extend(
-                str(item) for item in report.get("errors") or []
-            )
+        outcome["warnings"].append(
+            "Orientation contact-sheet preview is not provided by simplified ThreeClient; verify in browser playtest."
+        )
     return outcome

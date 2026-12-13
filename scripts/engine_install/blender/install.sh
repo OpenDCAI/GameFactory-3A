@@ -1,6 +1,6 @@
 #!/bin/bash
 # scripts/engine_install/blender/install.sh
-# Sudo-free Blender for engine_adapters/blender/ — the importers, the preview
+# Sudo-free Blender for legacy_engine_adapters/blender/ — the importers, the preview
 # renderer, and the game/mechanic pipeline.
 #
 # A portable Blender tarball plus a conda prefix holding the X11/GL shared
@@ -117,10 +117,10 @@ import bpy; p = bpy.context.preferences.addons['cycles'].preferences; \\
 print([d.name for d in p.get_devices_for_type('CUDA')])"
 
 Run a mechanic end to end without rendering (needs
-engine_adapters/blender/examples/):
+legacy_engine_adapters/blender/examples/):
 
   "\$BLENDER" -b --factory-startup \\
-      --python engine_adapters/blender/examples/FPSExample/game.py -- \\
+      --python legacy_engine_adapters/blender/examples/FPSExample/game.py -- \\
       --out-dir /tmp/aaagf_check --no-render
 
 Assets are optional: with no BLENDER_ASSET_ROOT a run logs one

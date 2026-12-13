@@ -4,10 +4,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from engine_adapters.three_js._internal.transport.node import NodeCommandResult
-from engine_adapters.three_js.config import ThreeClientConfig
-from engine_adapters.three_js.playtest.client import ThreePlaytestClient
-from engine_adapters.three_js.world._internal.specs import EnvironmentSpec, WorldSpec
+from legacy_engine_adapters.three_js._internal.transport.node import NodeCommandResult
+from legacy_engine_adapters.three_js.config import ThreeClientConfig
+from legacy_engine_adapters.three_js.playtest.client import ThreePlaytestClient
+from legacy_engine_adapters.three_js.world._internal.specs import EnvironmentSpec, WorldSpec
 
 
 class TestRealismWorld(unittest.TestCase):

@@ -176,22 +176,44 @@ class SessionsClient:
     def create(
         self,
         *,
+        project_path: str | os.PathLike[str] = "",
+        mode: str = "",
+        build_path: str | os.PathLike[str] = "",
+        map_path: str = "",
+        preset: str = "",
+        rebuild: bool | None = None,
+        dry_run: bool | None = None,
         user_id: str = "",
         participant_id: str = "",
         character: Mapping[str, Any] | None = None,
         engine: str = "",
         options: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "engine": engine or self._engine,
+            "user_id": user_id,
+            "participant_id": participant_id,
+            "character": dict(character or {}),
+            "options": dict(options or {}),
+        }
+        if project_path:
+            body["project_path"] = str(project_path)
+        if mode:
+            body["mode"] = mode
+        if build_path:
+            body["build_path"] = str(build_path)
+        if map_path:
+            body["map_path"] = map_path
+        if preset:
+            body["preset"] = preset
+        if rebuild is not None:
+            body["rebuild"] = bool(rebuild)
+        if dry_run is not None:
+            body["dry_run"] = bool(dry_run)
         return self._transport.request(
             "POST",
             "/api/sessions",
-            json_body={
-                "engine": engine or self._engine,
-                "user_id": user_id,
-                "participant_id": participant_id,
-                "character": dict(character or {}),
-                "options": dict(options or {}),
-            },
+            json_body=body,
         )
 
     def list(self, *, engine: str = "") -> dict[str, Any]:

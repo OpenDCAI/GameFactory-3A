@@ -37,8 +37,12 @@ followed use `anchor`. For example:
 
 ## 3. Connect the camera
 
-Install the framework with `ThreeClient.plugin.install_framework()` before
-project dependencies. Use the project's Three.js r185 module and public exports:
+Reference or vendor the camera modules from
+[camera-view.js](../../../engine_adapters/three_js/plugin/A3GamePlayable/src/engine/camera-view.js)
+and
+[camera-framing.js](../../../engine_adapters/three_js/plugin/A3GamePlayable/src/engine/camera-framing.js)
+(or vendor `@a3game/playable` into the game repository and align Three.js
+`>=0.185.0 <0.186.0` instead of using a plugin client):
 
 ```js
 import * as THREE from 'three';
@@ -66,9 +70,10 @@ motion with `host.onTick`; the review hook only updates the camera.
 
 ## 4. Record and check
 
-Publish `globalThis.__A3GAME_GAME__ = game` before starting the live loop. Call
-`client.playtest.record(...)` with `mode='overview'`, `look='off'`, `warmup=0` and
-explicit dimensions, fps and duration. Start scene and camera together. Encoded
+Publish `globalThis.__A3GAME_GAME__ = game` before starting the live loop. Run
+`ThreeClient(project).playtest.run(...)` (or drive
+`engine_adapters/three_js/playtest/record.mjs` directly) with `look='off'`,
+`warmup=0`, and explicit dimensions, fps and duration. Start scene and camera together. Encoded
 frame k uses `(k+1)/fps`, including the endpoint; the init image uses t=0.
 
 After updating world matrices and applying the camera, call

@@ -1,4 +1,4 @@
-"""Stable public entry point for the three.js adapter."""
+"""three_js."""
 
 from .three_client import ThreeClient
 

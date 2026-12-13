@@ -1,6 +1,6 @@
 # Unity CLI Scripts
 
-Thin wrappers around `engine_adapters.unity3d.cli` (the `a3game-unity` CLI).
+Thin wrappers around `legacy_engine_adapters.unity3d.cli` (the `a3game-unity` CLI).
 
 ## Project Path Contract
 

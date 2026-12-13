@@ -1,4 +1,4 @@
-"""Stable public entry point for the Unreal Engine adapter."""
+"""ue5."""
 
 from .ue_client import UEClient
 

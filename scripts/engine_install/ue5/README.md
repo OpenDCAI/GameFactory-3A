@@ -4,10 +4,10 @@ These launchers are thin wrappers around the public `UEClient(api_version="v1")`
 API.
 
 This directory intentionally contains only Windows/Linux launchers and this
-README. Python implementation lives in `engine_adapters/ue5/cli.py`:
+README. Python implementation lives in `legacy_engine_adapters/ue5/cli.py`:
 
 ```text
-scripts/ue/*.cmd or *.sh -> engine_adapters.ue5.cli -> UEClient
+scripts/ue/*.cmd or *.sh -> legacy_engine_adapters.ue5.cli -> UEClient
 ```
 
 ```powershell

@@ -23,9 +23,9 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from engine_adapters.three_js import ThreeClient
+from engine_adapters.__main__ import PLAYTEST
 
-SUPPORTED_ENGINES = ("three_js", "blender")
+SUPPORTED_ENGINES = tuple(PLAYTEST)
 
 _RECORDER_LAYOUT = {
     "playwright_root": ".",
@@ -90,48 +90,54 @@ def record_playtest(
 
     project_path = Path(project).expanduser().resolve(strict=False)
     out = output_dir or default_output_dir(project_path)
-    if name == "blender":
-        from engine_adapters.blender import BlenderClient
+    try:
+        scenario = json.loads(Path(action_plan).expanduser().read_text(encoding="utf-8")) if action_plan else {}
+        if isinstance(scenario, list):
+            scenario = {"actions": scenario}
+        if not isinstance(scenario, dict) or not isinstance(scenario.get("actions", []), list):
+            raise ValueError("Action plan must be an array or a scenario with an actions array")
+        options: dict[str, Any] = {}
+        if name == "blender":
+            settings = json.loads(Path(spec).expanduser().read_text(encoding="utf-8")) if spec else {}
+            if not isinstance(settings, dict):
+                raise ValueError("Blender spec must be a JSON object")
+            options.update(blender=str(blender or ""), ffmpeg=str(ffmpeg or ""), spec=settings,
+                           samples=samples, device=device, no_render=no_render)
+        elif name == "three_js":
+            derived = resolve_recorder_root(recorder_root)
+            options.update(
+                url=url, hold=hold, warmup=warmup or None, look="" if look == "auto" else look,
+                playwright_root=str(playwright_root or derived.get("playwright_root", "")),
+                browser_executable=str(browser_executable or ""),
+                browsers_path=str(browsers_path or derived.get("browsers_path", "")),
+                library_path=str(library_path or derived.get("library_path", "")),
+                ffmpeg=str(ffmpeg or ""),
+            )
+        session = None
+        handle = ""
+        try:
+            if name == "three_js" and not url and not dry_run:
+                from engine_adapters.three_js.runtime import DevSessions
 
-        result = BlenderClient(project_path=project_path, blender_root=blender).playtest.record(
-            output_dir=out,
-            action_plan=action_plan,
-            blender=blender,
-            ffmpeg=ffmpeg,
-            spec=spec,
-            duration=duration,
-            fps=fps,
-            width=width,
-            height=height,
-            samples=samples,
-            device=device,
-            timeout=timeout,
-            dry_run=dry_run,
-            no_render=no_render,
-        )
-    else:
-        derived = resolve_recorder_root(recorder_root)
-        result = ThreeClient(project_path=project_path).playtest.record(
-            output_dir=out,
-            url=url,
-            action_plan=action_plan,
-            hold=hold,
-            warmup=warmup,
-            look=look,
-            playwright_root=playwright_root or derived.get("playwright_root"),
-            browser_executable=browser_executable,
-            browsers_path=browsers_path or derived.get("browsers_path"),
-            library_path=library_path or derived.get("library_path"),
-            ffmpeg=ffmpeg,
-            duration=duration,
-            fps=fps,
-            width=width,
-            height=height,
-            timeout=timeout,
-            dry_run=dry_run,
-        )
-    result["engine"] = name
-    return result
+                session = DevSessions()
+                runtime = session.run_game(str(project_path), auto_port=True, wait_seconds=min(timeout, 30))
+                handle = runtime.get("instance_id", "")
+                if not runtime.get("http_ready"):
+                    raise ValueError(f"Vite dev server did not become ready; see {runtime.get('log')}")
+                options["url"] = runtime["url"]
+            result = PLAYTEST[name](
+                str(project_path), output_dir=str(out), scenario=scenario, duration=duration,
+                fps=fps, width=width, height=height, timeout=timeout, dry_run=dry_run, **options,
+            )
+        finally:
+            if session is not None and handle:
+                session.run_game(str(project_path), action="stop", instance_id=handle)
+    except (OSError, TypeError, ValueError) as exc:
+        result = {"ok": False, "error": str(exc)}
+    return {
+        **result, "engine": name, "operation": "playtest.record", "payload": result,
+        "errors": result.get("errors") or ([] if result.get("ok") else [result.get("error", "Playtest failed")]),
+    }
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -194,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
         no_render=args.no_render,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 0 if result.get("ok") else 1
+    return 0 if result.get("ok") and result.get("playtest_result") not in {"failed", "rejected"} else 1
 
 
 if __name__ == "__main__":

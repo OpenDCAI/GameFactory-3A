@@ -1798,7 +1798,7 @@ class TestGenMotionHumanoidFixtureBpyIntegration(unittest.TestCase):
                     str(runtime),
                     str(
                         _REPO_ROOT
-                        / "engine_adapters"
+                        / "legacy_engine_adapters"
                         / "blender"
                         / "import_generated"
                         / "import_motion.py"

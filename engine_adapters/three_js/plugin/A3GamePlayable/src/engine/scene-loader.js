@@ -3,7 +3,7 @@
  * graph (`/assets/worlds/<world_id>.json`).
  *
  * The scene graph schema is owned by
- * `engine_adapters/three_js/world/_internal/specs.py`. This loader is
+ * `legacy_engine_adapters/three_js/world/_internal/specs.py`. This loader is
  * the only supported consumer; generated gameplay should call it instead
  * of hand-building environments.
  */
