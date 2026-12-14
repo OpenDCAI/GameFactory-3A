@@ -1,0 +1,10 @@
+Reconstruct the courtyard combat gameplay video as an editable Three.js scene that runs in a desktop browser. Use the eight-second segment beginning at one second from this reference recording:
+https://github.com/user-attachments/assets/810ced06-7c0e-4e74-a0f5-588c9cad8d1e
+
+First, read agent_skills/extensions/real2sim/SKILL.md and follow its guidance. Save the reference video locally, extract the requested segment, and prepare a new task workspace under a directory you choose outside the tracked source files. Inspect the video yourself and sample additional frames as needed. Derive layout, camera, proportions, materials, lighting, character identities and action timing from the reference rather than copying parameters from another scene.
+
+Use the multiview-assisted construction method with VGGT. Use the Real2Sim prediction command to download the official source and weights on first use and reuse its cache thereafter, or supply existing local files. Before prediction select one idle GPU UUID, verify one visible device and run models sequentially. Check cross-view geometry and camera consistency against the actual reference. Retain reliable surfaces or use their measurements to author continuous geometry, independent materials and animated subjects; reconstruct missing regions and record which spatial decisions came from the predictions.
+
+Build the scene and supporting assets, render actual frames and compare them with the reference at matched times. Refine geometry, framing, materials and character motion from those observations. Preserve the source camera motion and action sequence, including character interactions and visible effects. Set animated state from absolute time so repeated and out-of-order seeks are consistent. Do not stop at an analysis document or a static scene.
+
+Deliver the editable scene sources and assets, local running instructions, the complete eight-second rendered video, and a synchronized source/result comparison video. Put only the final videos in the delivery folder; keep diagnostic images, intermediate files and provenance in the task workspace.
