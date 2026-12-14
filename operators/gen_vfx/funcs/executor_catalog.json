@@ -1,0 +1,27 @@
+{
+  "repo_id": "dongyu2005/Inverse-VFX",
+  "revision": "e05b4e49c1943fc16e1cc409c1a822fe5fcb2198",
+  "engines": {
+    "ue5": {
+      "folder": "executor_ue",
+      "download": ["executor_ue/*"],
+      "presets": ["seed", "holdout", "extended"],
+      "default_preset": "extended",
+      "binary_flag": "--ue"
+    },
+    "godot": {
+      "folder": "executor_godot",
+      "download": ["executor_godot/*", "executor_ue/data/*"],
+      "presets": [],
+      "default_preset": null,
+      "binary_flag": "--godot"
+    },
+    "unity3d": {
+      "folder": "executor_unity",
+      "download": ["executor_unity/*", "executor_ue/data/*", "executor_godot/godot_exec/*"],
+      "presets": ["seed", "holdout"],
+      "default_preset": "holdout",
+      "binary_flag": "--unity"
+    }
+  }
+}

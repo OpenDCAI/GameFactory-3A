@@ -87,12 +87,15 @@ The benchmark, the schema and the trees are in the **[Inverse-VFX dataset](https
 | 727 parameter variants of the seeds with descriptions, rendered videos and the list of edits | `data/variants/` |
 | 315 held-out trees with descriptions and rendered videos | `data/holdout/` |
 | 148 openly licensed textures, the public part of the asset bank | `assets/textures/` |
+| Effect-tree executors for Unreal Engine, Unity and Godot, with their stage projects and asset banks | `executor_ue/`, `executor_unity/`, `executor_godot/` |
 
-The executors and the benchmark stage are not part of this release yet. Textures, meshes and effect packs obtained from third parties are used only for rendering and are not redistributed.
+The benchmark stage is not part of this release yet. Textures, meshes and effect packs obtained from third parties are used only for rendering and are not redistributed.
 
 ## Related code in this repository
 
-For adding VFX to games, this repository provides a [VFX skill](../../agent_skills/engine_context/create-vfx-effects/SKILL.md) and interfaces for [Unreal Engine](../../engine_adapters/ue5/vfx/vfx_functions.py) and [Unity](../../engine_adapters/unity3d/vfx/Runtime/A3Game_VFX.cs). These are separate from the paper's effect-tree executors.
+Effect trees are an asset type of this repository. The [VFX skill](../../agent_skills/asset_qa/vfx/SKILL.md) tells an agent how to write a tree, render it and read the report. [`operators/gen_vfx`](../../operators/gen_vfx/operator.py) renders one tree per task, and [`pipeline/assets_gen/gen_vfx/run.py`](../../pipeline/assets_gen/gen_vfx/run.py) runs a task list. The executor code is in `engine_adapters/<engine>/vfx/effect_tree/` for [Unreal Engine](../../engine_adapters/ue5/vfx/effect_tree/), [Unity](../../engine_adapters/unity3d/vfx/effect_tree/) and [Godot](../../engine_adapters/godot/vfx/effect_tree/); the stage projects and asset banks are downloaded from the dataset on first use.
+
+For spawning existing effect assets in a game, this repository also provides a [template VFX skill](../../agent_skills/engine_context/create-vfx-effects/SKILL.md) and interfaces for [Unreal Engine](../../engine_adapters/ue5/vfx/vfx_functions.py) and [Unity](../../engine_adapters/unity3d/vfx/Runtime/A3Game_VFX.cs). These are separate from the effect-tree executors.
 
 ## Getting started
 
