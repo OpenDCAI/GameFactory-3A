@@ -25,6 +25,7 @@ subdirectories of it.
 | 3D scene generation | `<REPO_PATH>/agent_skills/asset_qa/3d_scene/SKILL.md` | Scene generation or assembly, layout, environment quality, and scene-level review |
 | Motion | `<REPO_PATH>/agent_skills/asset_qa/motion/SKILL.md` | Rigging, generation/fetch, retargeting, import, and in-game motion review |
 | CG video | `<REPO_PATH>/agent_skills/asset_qa/cg_video/SKILL.md` | CG prompt direction, backend selection, generation, artifact layout, and video QA |
+| VFX | `<REPO_PATH>/agent_skills/asset_qa/vfx/SKILL.md` | Effect trees: authoring an effect as JSON, rendering it in UE5, Unity or Godot, and reading the executor report |
 
 Read the selected engine contract from `<REPO_PATH>/agent_skills/engine_context/` before
 importing an approved asset or scene. The engine documents define formats,
@@ -64,6 +65,7 @@ rather than the shared script directly.
 | Motion | `bash scripts/asset_env_setup/gen_motion/install.sh` | Then `source scripts/asset_env_setup/gen_motion/runtime_env.sh` |
 | Audio | `bash scripts/asset_env_setup/audio/cloud_api_install.sh` | Local checkpoints follow `<REPO_PATH>/agent_skills/asset_qa/audio/SKILL.md` |
 | CG video | `bash scripts/asset_env_setup/cg_video/cloud_api_install.sh` | Local MiniMax H3: `bash scripts/asset_env_setup/cg_video/minimax_h3_install.sh` |
+| VFX | No repository-wide installer currently required | Engine requirements and the first-run download are in `<REPO_PATH>/agent_skills/asset_qa/vfx/SKILL.md` |
 
 ## Paid cloud backend: ask the user before spending
 

@@ -1,0 +1,269 @@
+{
+ "schema_version": "4.3.0",
+ "effect_id": "syn_second_0f523355_0_00865",
+ "parameters": [
+  {
+   "name": "camera_distance_m",
+   "level": "S3",
+   "type": "float",
+   "value": 7.0,
+   "unit": "m"
+  },
+  {
+   "name": "camera_height_m",
+   "level": "S3",
+   "type": "float",
+   "value": 1.8,
+   "unit": "m"
+  },
+  {
+   "name": "camera_target_m",
+   "level": "S3",
+   "type": "vec3",
+   "value": [
+    0.0,
+    0.8,
+    0.0
+   ],
+   "unit": "m"
+  }
+ ],
+ "elements": [
+  {
+   "id": "fog",
+   "role": "main_form",
+   "kind": "particle",
+   "space": "local",
+   "phase": {
+    "trigger": "loop",
+    "envelope": {
+     "start": 0.0,
+     "appearance": 0.332,
+     "climax": 0.332,
+     "sustain": 3.317,
+     "dissipation": 0.332,
+     "curve": "ease_out",
+     "cycle": 0.0
+    }
+   },
+   "spawn": {
+    "rates": [
+     {
+      "technique": "constant",
+      "per_second": 104,
+      "lifetime": 2.9046
+     }
+    ],
+    "topology": [
+     {
+      "technique": "hemisphere",
+      "params": {
+       "radius": 1.4477,
+       "center": [
+        0.0,
+        0.45,
+        0.0
+       ],
+       "seed": 9
+      }
+     }
+    ]
+   },
+   "motion": [
+    {
+     "technique": "velocity_direction",
+     "params": {
+      "up": 1.3138,
+      "down": 0.5284
+     }
+    },
+    {
+     "technique": "turbulence",
+     "params": {
+      "strength": 0.08
+     }
+    }
+   ],
+   "carriers": [
+    {
+     "topology": "billboard",
+     "appearance": {
+      "lighting": "unlit",
+      "blend": "alpha",
+      "techniques": [
+       {
+        "technique": "noise_mask",
+        "params": {
+         "texture": "flip:smoke_puff{density:dense,edge:mid,form:round}#04"
+        }
+       },
+       {
+        "technique": "flipbook",
+        "params": {
+         "fps": 10
+        }
+       }
+      ],
+      "params": {
+       "color": "#9AACB8",
+       "color_to": "#3A4750",
+       "intensity": 0.3611
+      }
+     },
+     "params": {
+      "size": 0.4296
+     }
+    }
+   ],
+   "anchor": "none"
+  },
+  {
+   "id": "shock_rocks",
+   "role": "main_form",
+   "kind": "mesh",
+   "space": "local",
+   "phase": {
+    "trigger": "burst",
+    "envelope": {
+     "start": 0.166,
+     "appearance": 0.055,
+     "climax": 0.332,
+     "sustain": 1.327,
+     "dissipation": 0.442,
+     "curve": "ease_out",
+     "cycle": 0.0
+    }
+   },
+   "spawn": {
+    "rates": [
+     {
+      "technique": "burst",
+      "count": 8
+     }
+    ],
+    "topology": [
+     {
+      "technique": "sphere",
+      "params": {
+       "radius": 1.0,
+       "center": [
+        0.0,
+        2.6,
+        0.0
+       ],
+       "seed": 6
+      }
+     }
+    ]
+   },
+   "motion": [
+    {
+     "technique": "velocity_direction",
+     "params": {
+      "down": 1.2,
+      "side": 0.15
+     }
+    },
+    {
+     "technique": "force",
+     "params": {
+      "gravity": -0.9
+     }
+    },
+    {
+     "technique": "tumble",
+     "params": {
+      "rate": 0.8
+     }
+    },
+    {
+     "technique": "reveal_progress",
+     "params": {
+      "mode": "dissolve"
+     }
+    }
+   ],
+   "carriers": [
+    {
+     "topology": "mesh",
+     "appearance": {
+      "lighting": "lit",
+      "blend": "alpha",
+      "techniques": [
+       {
+        "technique": "color_ramp",
+        "params": {
+         "stops": 2
+        }
+       }
+      ],
+      "params": {
+       "color": "#8A7A6A",
+       "color_to": "#C0B0A0",
+       "intensity": 0.9
+      }
+     },
+     "params": {
+      "primitive": "fbx:data/assets/standin_mesh/rock_cone.glb",
+      "scale": 0.3,
+      "yaw_random_deg": 360.0,
+      "stagger": 0.09,
+      "life": 2.2
+     }
+    }
+   ],
+   "anchor": "none"
+  },
+  {
+   "id": "screen_slow",
+   "role": "environment",
+   "kind": "screen",
+   "space": "local",
+   "phase": {
+    "trigger": "burst",
+    "envelope": {
+     "start": 0.166,
+     "appearance": 0.05,
+     "climax": 0.36,
+     "sustain": 0.0,
+     "dissipation": 0.376,
+     "curve": "ease_out"
+    }
+   },
+   "carriers": [
+    {
+     "topology": "screen",
+     "appearance": {
+      "lighting": "unlit",
+      "blend": "additive",
+      "techniques": [
+       {
+        "technique": "dim",
+        "params": {
+         "amount": 0.67
+        }
+       },
+       {
+        "technique": "desaturate",
+        "params": {
+         "amount": 0.79
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "motion": [
+    {
+     "technique": "slow_mo",
+     "params": {
+      "rate": 0.25,
+      "duration_s": 0.36
+     }
+    }
+   ]
+  }
+ ],
+ "relations": [],
+ "description": "正中腾起一大团比人还宽的灰白色雾气,由许多一臂大的柔软雾团密密叠成,边缘朦胧,从脚边一直堆到头顶上方,开头淡入后越涌越大、上下翻动。雾团里夹着四五块巴掌大的土褐色碎石,表面粗糙,从高处翻滚着往下落,随后渐渐散掉。开头不久整幅一下子暗下来并褪成灰色,只剩雾团还泛着白,随后慢慢亮回来、颜色恢复。"
+}

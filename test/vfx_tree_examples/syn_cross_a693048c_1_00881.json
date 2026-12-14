@@ -1,0 +1,196 @@
+{
+ "schema_version": "4.3.0",
+ "effect_id": "syn_cross_a693048c_1_00881",
+ "parameters": [
+  {
+   "name": "camera_distance_m",
+   "level": "S3",
+   "type": "float",
+   "value": 5.4,
+   "unit": "m"
+  },
+  {
+   "name": "camera_height_m",
+   "level": "S3",
+   "type": "float",
+   "value": 3.4,
+   "unit": "m"
+  },
+  {
+   "name": "camera_target_m",
+   "level": "S3",
+   "type": "vec3",
+   "value": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "unit": "m"
+  }
+ ],
+ "elements": [
+  {
+   "id": "levelup_halo",
+   "role": "main_form",
+   "kind": "mesh",
+   "space": "local",
+   "phase": {
+    "trigger": "loop",
+    "envelope": {
+     "start": 0.68,
+     "appearance": 0.453,
+     "climax": 1.222,
+     "sustain": 4.079,
+     "dissipation": 0.611,
+     "curve": "ease_out",
+     "cycle": 0.0
+    }
+   },
+   "spawn": {
+    "rates": [
+     {
+      "technique": "burst",
+      "count": 1
+     }
+    ],
+    "topology": [
+     {
+      "technique": "single_placement",
+      "params": {
+       "position": [
+        0.0,
+        2.05,
+        0.0
+       ]
+      }
+     }
+    ]
+   },
+   "motion": [
+    {
+     "technique": "transform_curve",
+     "params": {
+      "pulse": 0.08
+     }
+    }
+   ],
+   "carriers": [
+    {
+     "topology": "mesh",
+     "appearance": {
+      "lighting": "unlit",
+      "blend": "additive",
+      "techniques": [
+       {
+        "technique": "polar_sweep",
+        "params": {}
+       },
+       {
+        "technique": "uv_scroll",
+        "params": {
+         "scroll": [
+          0.0,
+          0.14
+         ],
+         "noise_scale": 1.0
+        }
+       },
+       {
+        "technique": "dissolve",
+        "params": {
+         "amount": 0.55,
+         "softness": 0.35
+        }
+       }
+      ],
+      "params": {
+       "color": "#7081FF",
+       "color_to": "#FFFFFF",
+       "intensity": 2.4
+      }
+     },
+     "params": {
+      "primitive": "disc",
+      "scale": 0.5
+     }
+    }
+   ],
+   "anchor": "head"
+  },
+  {
+   "id": "flash",
+   "role": "event_burst",
+   "kind": "mesh",
+   "space": "local",
+   "phase": {
+    "trigger": "loop",
+    "envelope": {
+     "start": 0.34,
+     "appearance": 0.023,
+     "climax": 0.269,
+     "sustain": 0.0,
+     "dissipation": 0.292,
+     "curve": "pulse",
+     "cycle": 0.0
+    }
+   },
+   "spawn": {
+    "rates": [
+     {
+      "technique": "burst",
+      "count": 1
+     }
+    ],
+    "topology": [
+     {
+      "technique": "single_placement",
+      "params": {
+       "position": [
+        0.0,
+        0.95,
+        0.0
+       ]
+      }
+     }
+    ]
+   },
+   "motion": [
+    {
+     "technique": "reveal_progress",
+     "params": {
+      "mode": "dissolve"
+     }
+    }
+   ],
+   "carriers": [
+    {
+     "topology": "mesh",
+     "appearance": {
+      "lighting": "unlit",
+      "blend": "additive",
+      "techniques": [
+       {
+        "technique": "fresnel",
+        "params": {
+         "power": 0.7175,
+         "intensity": 1.6
+        }
+       }
+      ],
+      "params": {
+       "color": "#E0E6FF",
+       "color_to": "#6090FF",
+       "intensity": 3.0
+      }
+     },
+     "params": {
+      "primitive": "sphere",
+      "scale": 0.1
+     }
+    }
+   ]
+  }
+ ],
+ "relations": [],
+ "description": "淡白色一人大宽的水平亮盘在正中头顶上方逐渐显现并持续；下方巴掌大的白色闪光短暂脉动后消散，亮盘整体保持稳定柔光。"
+}

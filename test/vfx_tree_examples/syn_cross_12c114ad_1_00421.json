@@ -1,0 +1,208 @@
+{
+ "schema_version": "4.3.0",
+ "effect_id": "syn_cross_12c114ad_1_00421",
+ "parameters": [
+  {
+   "name": "camera_distance_m",
+   "level": "S3",
+   "type": "float",
+   "value": 8.0,
+   "unit": "m"
+  },
+  {
+   "name": "camera_height_m",
+   "level": "S3",
+   "type": "float",
+   "value": 2.4,
+   "unit": "m"
+  },
+  {
+   "name": "camera_target_m",
+   "level": "S3",
+   "type": "vec3",
+   "value": [
+    0.0,
+    1.8,
+    0.0
+   ],
+   "unit": "m"
+  }
+ ],
+ "elements": [
+  {
+   "id": "tunnel_orb",
+   "role": "main_form",
+   "kind": "particle",
+   "space": "world",
+   "phase": {
+    "trigger": "loop",
+    "envelope": {
+     "start": 0.0,
+     "appearance": 0.549,
+     "climax": 0.412,
+     "sustain": 2.745,
+     "dissipation": 0.549,
+     "curve": "ease_out",
+     "cycle": 0.0
+    }
+   },
+   "spawn": {
+    "rates": [
+     {
+      "technique": "burst",
+      "count": 1
+     }
+    ],
+    "topology": [
+     {
+      "technique": "single_placement",
+      "params": {
+       "position": [
+        0.0,
+        1.8,
+        0.0
+       ]
+      }
+     }
+    ]
+   },
+   "motion": [
+    {
+     "technique": "transform_curve",
+     "params": {
+      "spin": 0.3,
+      "pulse": 0.05
+     }
+    }
+   ],
+   "carriers": [
+    {
+     "topology": "mesh",
+     "appearance": {
+      "lighting": "unlit",
+      "blend": "additive",
+      "techniques": [
+       {
+        "technique": "uv_scroll",
+        "params": {
+         "scroll": [
+          0.2,
+          0.3
+         ],
+         "noise_scale": 3.0
+        }
+       },
+       {
+        "technique": "posterize",
+        "params": {
+         "steps": 4
+        }
+       }
+      ],
+      "params": {
+       "color": "#C07FFF",
+       "color_to": "#FFFFFF",
+       "intensity": 1.6
+      }
+     },
+     "params": {
+      "primitive": "sphere",
+      "scale": 0.32
+     }
+    }
+   ],
+   "anchor": "none"
+  },
+  {
+   "id": "wave_drops",
+   "role": "detail",
+   "kind": "particle",
+   "space": "local",
+   "phase": {
+    "trigger": "loop",
+    "envelope": {
+     "start": 0.0,
+     "appearance": 0.412,
+     "climax": 0.412,
+     "sustain": 3.227,
+     "dissipation": 1.185,
+     "curve": "linear_up",
+     "cycle": 0.0
+    }
+   },
+   "spawn": {
+    "rates": [
+     {
+      "technique": "constant",
+      "per_second": 20,
+      "lifetime": 1.2847
+     }
+    ],
+    "topology": [
+     {
+      "technique": "sequential",
+      "params": {
+       "control_points": [
+        [
+         -1.6,
+         1.9,
+         0.0
+        ],
+        [
+         -0.55,
+         1.55,
+         0.1
+        ],
+        [
+         0.55,
+         1.55,
+         -0.1
+        ],
+        [
+         1.6,
+         1.9,
+         0.0
+        ]
+       ]
+      }
+     }
+    ]
+   },
+   "motion": [
+    {
+     "technique": "velocity_direction",
+     "params": {
+      "up": 0.368,
+      "down": 0.0458
+     }
+    },
+    {
+     "technique": "turbulence",
+     "params": {
+      "strength": 0.046
+     }
+    }
+   ],
+   "carriers": [
+    {
+     "topology": "billboard",
+     "appearance": {
+      "lighting": "unlit",
+      "blend": "additive",
+      "techniques": [],
+      "params": {
+       "color": "#608BE8",
+       "color_to": "#1A2B5A",
+       "intensity": 1.0
+      }
+     },
+     "params": {
+      "size": 0.03
+     }
+    }
+   ]
+  }
+ ],
+ "relations": [],
+ "description": "远处半空头部高度悬着一颗一臂大的淡紫白色光球,球面不完整,由一块块破碎的亮斑拼成,亮斑不停流动变形,时而像半个球壳、时而散成几片。周围偶尔有极细的小光点往上飘。光球开头淡入后一直停在原处直到最后。"
+}
