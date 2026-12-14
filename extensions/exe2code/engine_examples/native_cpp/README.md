@@ -15,9 +15,9 @@ Engine-agnostic ring danmaku and aiming: a one-byte angle circle, even ring spac
   spread rule, and the folded quarter-sine `polar()`. The tables are regenerated
   from the documented formulas instead of copied.
 - **Corresponding Skill:**
-  [`agent_skills/code_gen/mechanic/game_generation.md`](../../../../agent_skills/code_gen/mechanic/game_generation.md).
-  A bullet pattern is Mechanic-owned state and presentation. `create-vfx-effects`
-  covers UE5/Unity particle systems, not projectile patterns.
+  [`agent_skills/extensions/exe2code/SKILL.md`](../../../../agent_skills/extensions/exe2code/SKILL.md).
+  The pattern is gameplay presentation; `create-vfx-effects` covers UE5/Unity
+  particle systems, not projectile patterns.
 - **Extra install:** a C++17 compiler. No engine, no dependencies.
 
 ## Build and run

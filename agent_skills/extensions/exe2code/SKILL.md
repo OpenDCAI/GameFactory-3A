@@ -1,8 +1,3 @@
----
-name: exe2code
-description: Recover how a shipped build implements a feature with REA, then re-implement it as clean engine code. Use for reference mechanics, VFX, game feel or audio chains, or to verify a packaged build before editing.
----
-
 # exe2code
 
 `extensions/exe2code/` collects executable-to-code supplements: pinned analysis
@@ -35,7 +30,8 @@ the entry point. The module adds no rule and is never imported by the pipeline.
 | [`assets/`](../../../extensions/exe2code/assets/README.md) | Pins and installs REA's Android/native backends. | `manifest.json`; `download.sh --list`, `--dry-run`, `--only`, `--check` |
 | [`operators/rea_reference/`](../../../extensions/exe2code/operators/rea_reference/README.md) | Records the REA procedure and this branch's conclusions. | `README.md`, `NOTES.md` |
 | [`engine_examples/`](../../../extensions/exe2code/engine_examples/README.md) | One runnable demo per engine. | See the engine table |
-| [`examples/prompts/`](../../../extensions/exe2code/examples/prompts/README.md) | Copy-ready prompts that show the workflow end to end. | Four prompts, one per target |
+
+Prompt examples live at [`EXAMPLES/prompts/exe2code/`](../../../EXAMPLES/prompts/exe2code/).
 
 ## Engines covered
 
@@ -44,7 +40,7 @@ the entry point. The module adds no rule and is never imported by the pipeline.
 | Godot 4 | Exported `.zip` / `.pck` | Script layout, input map, planar collision, vertical state | [`godot/`](../../../extensions/exe2code/engine_examples/godot/README.md) |
 | Browser | Minified JS bundle | Update order, speed rule, event flow; CDP probe | [`browser/`](../../../extensions/exe2code/engine_examples/browser/README.md) |
 | Native C/C++ | PE / ELF symbols | Angle and velocity tables, pattern dispatch, call chains | [`native_cpp/`](../../../extensions/exe2code/engine_examples/native_cpp/README.md) |
-| Android | APK, DEX, JNI `.so` | Manifest, resources, JNI boundary, native audio chain | Prompt `04` plus `assets/` |
+| Android | APK, DEX, JNI `.so` | Manifest, resources, JNI boundary, native audio chain | [`04-android-jni-audio.md`](../../../EXAMPLES/prompts/exe2code/04-android-jni-audio.md) plus `assets/` |
 | Electron / .NET | ASAR, managed assemblies | Renderer/preload split, IPC, managed members | REA surface; no demo here yet |
 
 ## Key functions
@@ -59,7 +55,7 @@ the entry point. The module adds no rule and is never imported by the pipeline.
 
 ## Use the prompts
 
-The prompts under `extensions/exe2code/examples/prompts/` are written to be
+The prompts under `EXAMPLES/prompts/exe2code/` are written to be
 pasted into an agent with REA attached. They show the tool order (`open_binary`
 → `inspect_artifact` → `extract_artifact` → `analyze_function` /
 `procedure_pseudo_code` → probe) and what a defensible answer must contain.
