@@ -208,13 +208,17 @@ class ThreeClient(_Client):
         checked_timeout(timeout)
         options = checked_options(engine_options, "playwright_root", "browser_executable", "browsers_path",
                                   "library_path", "ffmpeg", "url", "recorder").copy()
-        recorder = checked_options(options.pop("recorder", None), "actions", "hold", "warmup", "look")
+        recorder = checked_options(options.pop("recorder", None), "actions", "hold", "warmup", "look", "preview").copy()
         if any(not isinstance(value, str) or not value for value in options.values()):
             raise ValueError("Playtest engine options must be nonempty paths")
         if "browser_executable" in options and not Path(options["browser_executable"]).is_file():
             raise ValueError("browser_executable does not exist")
         root = self._project_root(self._root)
         request = input_plan(plan)
+        if "preview" in recorder:
+            if not isinstance(recorder["preview"], bool):
+                raise ValueError("recorder.preview must be a boolean")
+            request["preview"] = recorder.pop("preview")
         if request.pop("main_scene"):
             raise UnsupportedCapability("Three.js records the Vite index page and has no map override")
         scenario = request["scenario"]

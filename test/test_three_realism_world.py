@@ -2,12 +2,12 @@
 
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from engine_adapters.three_js import ThreeClient
-from engine_adapters.three_js.playtest import client as recorder
 
 
 class TestThreePlaytest(unittest.TestCase):
@@ -16,16 +16,17 @@ class TestThreePlaytest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
         self.project = self.root / "project"
-        self.project.mkdir()
-        (self.project / "package.json").write_text("{}", encoding="utf-8")
         self.out = self.root / "takes"
         self.client = ThreeClient(str(self.project))
         self.addCleanup(self.client.close)
+        created = self.client.project.create(engine_options={"install_dependencies": False})
+        self.assertTrue(created["ok"], created)
+        (self.project / "node_modules/playwright").mkdir(parents=True)
         self.url = "http://127.0.0.1:5170/games/example/"
 
     def command(self, stdout, returncode=0, timed_out=False):
         return {"ok": returncode == 0 and not timed_out, "output": stdout,
-                "timed_out": timed_out, "diagnostics": [], "log": str(self.out / "log")}
+                "timed_out": timed_out, "diagnostics": []}
 
     def evidence(self, *, parent=None, preview=False, change=None, summary_change=None):
         parent = parent or self.current
@@ -55,16 +56,24 @@ class TestThreePlaytest(unittest.TestCase):
             summary_change(summary, take)
         return self.command("diagnostic output\n" + json.dumps(summary) + "\n")
 
-    def record(self, callback, **options):
+    def record(self, callback, *, preview=False):
         def execute(command, **kw):
+            self.assertEqual("--preview" in command, preview)
+            self.assertEqual(command[command.index("--url") + 1], self.url)
             self.current = Path(command[command.index("--output-dir") + 1])
-            return callback()
-        with patch.object(recorder.shared, "execute", side_effect=execute) as run, \
-                patch.object(recorder, "_playwright_root", return_value=self.project), \
-                patch.object(recorder, "_node", return_value="node"):
-            result = recorder.playtest(str(self.project), output_dir=str(self.out), url=self.url,
-                                       duration=0.1, width=1280, height=720, **options)
-        return result, run
+            self.assertEqual(kw["log"], self.current / "recorder.log")
+            return {**callback(), "log": str(kw["log"])}
+
+        plan = {"recording": {"duration": 0.1, "fps": 20, "width": 1280, "height": 720, "out": str(self.out)}}
+        options = {"url": self.url, "browser_executable": sys.executable}
+        if preview:
+            options["recorder"] = {"preview": True}
+        with patch.dict("os.environ", {"A3GAME_NODE": sys.executable}), \
+                patch("engine_adapters.common.shared.execute", side_effect=execute) as run:
+            result = self.client.playtest.run(plan, engine_options=options)
+        run.assert_called_once()
+        self.assertEqual(result["operation"], "playtest.run")
+        return result
 
     def test_dry_run_resolves_timed_keys_and_does_not_write(self):
         plan = {"recording": {"duration": 1, "out": str(self.out)},
@@ -78,11 +87,13 @@ class TestThreePlaytest(unittest.TestCase):
         self.assertFalse(self.out.exists())
 
     def test_current_unique_take_and_artifacts_are_accepted(self):
-        result, _ = self.record(lambda *a, **kw: self.evidence())
+        result = self.record(self.evidence)
         self.assertTrue(result["ok"], result)
-        take = Path(result["output_dir"])
-        self.assertEqual(Path(result["report_path"]), take / "report.json")
-        self.assertTrue(all(Path(item["path"]).is_relative_to(take) for item in result["artifacts"]))
+        take = Path(result["data"]["output_dir"])
+        self.assertEqual(Path(result["data"]["report_path"]), take / "report.json")
+        paths = {item["type"]: Path(item["path"]) for item in result["artifacts"]}
+        self.assertEqual(paths, {"playtest_report": take / "report.json", "playtest_video": take / "video.mp4",
+                                 "playtest_poster": take / "poster.png", "log": self.current / "recorder.log"})
 
     def test_old_root_report_is_never_a_fallback(self):
         self.out.mkdir()
@@ -90,17 +101,17 @@ class TestThreePlaytest(unittest.TestCase):
         old.write_text('{"status":"completed","frames":200}', encoding="utf-8")
         for stdout in ("", "not JSON", json.dumps({"report": str(old), "output_dir": str(self.out)})):
             with self.subTest(stdout=stdout):
-                result, _ = self.record(lambda *a, **kw: self.command(stdout))
+                result = self.record(lambda: self.command(stdout))
                 self.assertFalse(result["ok"])
         self.assertTrue(old.exists())
 
     def test_preexisting_take_and_outside_paths_are_rejected(self):
         stale = self.evidence(parent=self.out)
-        result, _ = self.record(lambda *a, **kw: stale)
+        result = self.record(lambda: stale)
         self.assertFalse(result["ok"])
-        result, _ = self.record(lambda *a, **kw: self.evidence(parent=self.root / "outside"))
+        result = self.record(lambda: self.evidence(parent=self.root / "outside"))
         self.assertFalse(result["ok"])
-        result, _ = self.record(lambda *a, **kw: self.evidence(
+        result = self.record(lambda: self.evidence(
             summary_change=lambda s, t: s.update(report="report.json")))
         self.assertFalse(result["ok"])
 
@@ -111,7 +122,7 @@ class TestThreePlaytest(unittest.TestCase):
             link = take / "escape.mp4"
             link.symlink_to(outside)
             report["video"] = str(link)
-        result, _ = self.record(lambda *a, **kw: self.evidence(change=change))
+        result = self.record(lambda: self.evidence(change=change))
         self.assertFalse(result["ok"])
 
     def test_failed_or_unverified_capture_cannot_be_success(self):
@@ -120,42 +131,56 @@ class TestThreePlaytest(unittest.TestCase):
                        {"crash": "renderer died"}, {"partial_plan": True},
                        {"recorded_seconds": 9}, {"source_hash": "old"}):
             with self.subTest(update=update):
-                result, _ = self.record(lambda *a, **kw: self.evidence(change=lambda r, t: r.update(update)))
+                result = self.record(lambda: self.evidence(change=lambda r, t: r.update(update)))
                 self.assertFalse(result["ok"], result)
-                self.assertIn("report", result)
+                self.assertIn("report", result["data"])
 
     def test_nonzero_exit_or_timeout_rejects_even_completed_report(self):
         for timeout in (False, True):
-            def run(*a, **kw):
+            def run():
                 completed = self.evidence()
                 return self.command(completed["output"], returncode=0 if timeout else 1, timed_out=timeout)
-            result, _ = self.record(run)
+            result = self.record(run)
             self.assertFalse(result["ok"])
 
     def test_preview_requires_explicit_flag_and_png(self):
-        result, _ = self.record(lambda *a, **kw: self.evidence(preview=True), preview=True)
+        result = self.record(lambda: self.evidence(preview=True), preview=True)
         self.assertTrue(result["ok"], result)
-        self.assertEqual([item["type"] for item in result["artifacts"]], ["playtest_report", "playtest_poster"])
-        result, _ = self.record(lambda *a, **kw: self.evidence(preview=True))
+        self.assertEqual(result["data"]["verdict"], "needs_review")
+        self.assertEqual([item["type"] for item in result["artifacts"]], ["playtest_report", "playtest_poster", "log"])
+        result = self.record(lambda: self.evidence(preview=True))
         self.assertFalse(result["ok"])
-        result, _ = self.record(lambda *a, **kw: self.evidence(), preview=True)
+        result = self.record(self.evidence, preview=True)
+        self.assertFalse(result["ok"])
+        result = self.record(lambda: self.evidence(preview=True, change=lambda r, t: (t / "poster.png").unlink()),
+                             preview=True)
         self.assertFalse(result["ok"])
 
     def test_summary_hash_and_last_line_must_match(self):
-        result, _ = self.record(lambda *a, **kw: self.evidence(
+        result = self.record(lambda: self.evidence(
             summary_change=lambda s, t: s.update(source_hash="old")))
         self.assertFalse(result["ok"])
-        result, _ = self.record(lambda *a, **kw: self.command(self.evidence()["output"] + "trailing garbage"))
+        result = self.record(lambda: self.command(self.evidence()["output"] + "trailing garbage"))
         self.assertFalse(result["ok"])
 
     def test_invalid_arguments_fail_before_running_node(self):
         for plan in ({"recording": {"width": 1}}, {"recording": {"duration": float("nan")}},
                      {"recording": {"fps": 2.5}}, {"steps": [{"action": "missing"}]},
                      {"setup": {"map": "other"}}, {"steps": [{"action": "wait", "key": "W"}]}):
-            with self.subTest(plan=plan), patch.object(self.client._sessions, "run_game") as run:
+            with self.subTest(plan=plan), patch("engine_adapters.common.shared.execute") as run:
                 result = self.client.playtest.run(plan)
                 self.assertFalse(result["ok"])
+                self.assertIn(result["diagnostics"][0]["code"], {"INVALID_ARGUMENT", "CAPABILITY_UNSUPPORTED"})
                 run.assert_not_called()
+
+    def test_preview_option_is_boolean_and_does_not_mutate_request(self):
+        options = {"recorder": {"preview": True}}
+        result = self.client.playtest.run({}, dry_run=True, engine_options=options)
+        self.assertTrue(result["data"]["request"]["preview"])
+        self.assertEqual(options, {"recorder": {"preview": True}})
+        invalid = self.client.playtest.run({}, dry_run=True, engine_options={"recorder": {"preview": "false"}})
+        self.assertFalse(invalid["ok"])
+        self.assertEqual(invalid["diagnostics"][0]["code"], "INVALID_ARGUMENT")
 
 
 if __name__ == "__main__":

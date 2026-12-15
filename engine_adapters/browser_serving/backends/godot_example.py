@@ -10,7 +10,6 @@ from typing import Any, Mapping
 
 from ...godot import GodotClient
 from ...godot import native as godot_native
-from ...godot.build import build_game as godot_build_game
 from ..config import BrowserServingConfig
 from ..contracts import serving_result
 from ._common import (
@@ -193,26 +192,22 @@ class GodotBackend(DirectPlayBackend):
                 # External entries and previous exports are read-only, even when incomplete.
                 staging = resources.enter_context(tempfile.TemporaryDirectory(prefix="godot-web-"))
                 target_entry = Path(staging) / "index.html"
-                built = godot_build_game(
-                    str(project),
-                    mode=export_mode,
-                    preset=preset,
-                    output=str(target_entry),
-                    timeout=300,
+
+            client = resources.enter_context(GodotClient(str(project)))
+            if needs_export:
+                built = client.build.package(
+                    platform="Web", out=str(target_entry), config=export_mode,
+                    engine_options={"preset": preset}, timeout=300,
                 )
                 build_info = dict(built)
-                if not built.get("ok"):
+                if not built["ok"]:
+                    errors = [row["message"] for row in built["diagnostics"] if row["severity"] == "error"]
                     return serving_result(
                         "sessions.create",
                         engine=self.engine_id,
                         ok=False,
                         payload={"build": build_info},
-                        errors=[
-                            str(
-                                built.get("error")
-                                or f"Godot Web export failed (preset={preset!r})"
-                            )
-                        ],
+                        errors=errors or [f"Godot Web export failed (preset={preset!r})"],
                     )
 
             if not _is_valid_godot_web_entry(target_entry):
@@ -220,7 +215,6 @@ class GodotBackend(DirectPlayBackend):
                     f"Godot Web export missing .html/.js/.wasm/.pck at {target_entry}"
                 )
 
-            client = resources.enter_context(GodotClient(str(project)))
             started = client.runtime.launch(
                 mode="web",
                 timeout=wait_seconds,

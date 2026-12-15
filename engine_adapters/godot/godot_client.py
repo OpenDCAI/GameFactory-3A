@@ -283,6 +283,12 @@ class GodotClient(_Client):
             request["main_scene"] = self._scene(scene)
         scenario = request["scenario"]
         steps = timed_keys(scenario, request.get("duration", 12))
+        for assertion in scenario["assertions"]:
+            if isinstance(assertion, dict) and "step" in assertion:
+                index = assertion["step"]
+                if type(index) is not int or not 0 <= index < len(steps):
+                    raise ValueError("Assertion step must be a zero-based index into steps")
+                steps[index]["capture"] = True
         scenario["actions"] = [row | {"action": "key", "id": row["action"]} if "key" in row else row for row in steps]
         if request.get("duration", 12) < 1 / request.get("fps", 20):
             raise ValueError("The take must last at least one recorded frame")

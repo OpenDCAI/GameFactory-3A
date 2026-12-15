@@ -28,6 +28,10 @@ Read this document only when running automated playtests. Games expose observabl
 
 ## Assertions and Verdicts
 
+- In Godot, add a zero-based `step` to an assertion to capture and check that step's state. Missing checkpoint evidence yields `needs_review`.
+- In Three.js, pass `engine_options={"recorder": {"preview": true}}` in JSON to request a single-frame preview. A preview yields `needs_review`.
+- UE5 dry runs report the planned input event count in `data.expected_events` alongside `data.actions` and `data.target_frames`.
+
 - `equals` uses `path` (dot-separated field) and `value`; `event_occurred` uses `event` and checks the `events` string array by default.
 - `compare` checks numeric values and `delta` checks `(final - initial)`; both require `path`, `comparison` (`eq/lt/lte/gt/gte`), and `value`. `delta` requires an initial-frame snapshot and is preferred for Unity, UE5, and Godot.
 - `input_sent` requires `key` and `phase` (`down/up`, or `tap` for tap-only backends). It verifies only the input trace and does not replace gameplay assertions. Blender does not currently emit input traces.

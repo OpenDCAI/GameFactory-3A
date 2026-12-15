@@ -12,7 +12,7 @@ from ..common.shared import UnsupportedCapability, checked_options, checked_time
 from . import native, v2_editor
 from .assets import client as assets
 from .build import automation_tests, build_game
-from .playtest.client import _plan, playtest
+from .playtest.client import _expected_events, _plan, playtest
 from .project import create_project
 from .runtime import EditorSessions
 
@@ -154,7 +154,8 @@ class UEClient:
         request = input_plan(plan)
         if dry_run:
             actions, frames = _plan(request["scenario"], request.get("duration", 12), request.get("fps", 20))
-            return {"ok": True, "dry_run": True, "verdict": "needs_review", "actions": actions, "target_frames": frames}
+            return {"ok": True, "dry_run": True, "verdict": "needs_review", "actions": actions,
+                    "target_frames": frames, "expected_events": _expected_events(actions)}
         return plan_verdict(playtest(str(self._root), timeout=timeout, **request, **options))
 
     @v2_operation("project.info")

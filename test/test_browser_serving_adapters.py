@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import gzip
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 import urllib.request
@@ -18,7 +20,7 @@ from engine_adapters.browser_serving.backends import (
     create_unity3d_backend,
 )
 from engine_adapters.browser_serving.registry import EngineRegistry
-from engine_adapters.unity3d.build import build_target
+from engine_adapters.unity3d import UnityClient
 
 
 class BrowserServingAdaptersTests(unittest.TestCase):
@@ -55,9 +57,13 @@ class BrowserServingAdaptersTests(unittest.TestCase):
         self.assertEqual("ue5", registry.resolve("unreal").descriptor.engine_id)
 
     def test_unity_build_target_supports_webgl(self) -> None:
-        self.assertEqual("WebGL", build_target("webgl"))
-        self.assertEqual("WebGL", build_target("web"))
-        self.assertEqual("WebGL", build_target("WebGL"))
+        with UnityClient(str(self.root / "unity")) as client:
+            self.assertTrue(client.project.create()["ok"])
+            for platform in ("webgl", "web", "WebGL"):
+                with self.subTest(platform=platform):
+                    result = client.build.package(platform=platform, dry_run=True)
+                    self.assertTrue(result["ok"], result)
+                    self.assertEqual(result["data"]["target"], "WebGL")
 
     def test_three_js_preview_serves_real_http_and_stops(self) -> None:
         proj = self.root / "three-game"
@@ -130,24 +136,36 @@ class BrowserServingAdaptersTests(unittest.TestCase):
         backend = create_godot_backend(self._config(godot_project=project))
         self.addCleanup(backend.close)
 
-        def export(*args, output, **kwargs):
-            destination = Path(output)
-            self.assertNotEqual(destination.parent, source)
+        (project / "export_presets.cfg").write_text('[preset.0]\nname="Web"\nplatform="Web"\n')
+        environment = mock.patch.dict("os.environ", {"A3GAME_GODOT_EXECUTABLE": sys.executable})
+        environment.start()
+        self.addCleanup(environment.stop)
+
+        def export(command, **kwargs):
+            if "--import" in command:
+                return subprocess.CompletedProcess(command, 0)
+            self.assertIn("--export-release", command)
+            self.assertEqual(command[-2], "Web")
+            destination = Path(command[-1])
+            self.assertFalse(destination.is_relative_to(source))
             for suffix in (".js", ".pck", ".wasm", ".html"):
                 destination.with_suffix(suffix).write_text("new export")
-            return {"ok": True}
+            return subprocess.CompletedProcess(command, 0)
 
-        module = "engine_adapters.browser_serving.backends.godot_example.godot_build_game"
-        with mock.patch(module, return_value={"ok": False, "error": "failed"}) as failed:
+        def fail_export(command, **kwargs):
+            return subprocess.CompletedProcess(command, 0 if "--import" in command else 1)
+
+        with mock.patch("subprocess.run", side_effect=fail_export) as failed:
             result = backend.create_session({"build_path": str(html)})
             self.assertFalse(result["ok"])
-            self.assertFalse(Path(failed.call_args.kwargs["output"]).parent.exists())
+            self.assertEqual(failed.call_count, 2)
+            self.assertFalse(Path(failed.call_args.args[0][-1]).parent.parent.exists())
             self.assertEqual(html.read_text(), "previous version")
             self.assertEqual(keep.read_text(), "important")
 
         for suffix in (".js", ".pck", ".wasm"):
             html.with_suffix(suffix).write_text("original")
-        with mock.patch(module, side_effect=export):
+        with mock.patch("subprocess.run", side_effect=export):
             result = backend.create_session({"build_path": str(source), "rebuild": True})
             self.assertTrue(result["ok"], result)
             with urllib.request.urlopen(result["stream_url"], timeout=5) as response:
@@ -165,13 +183,16 @@ class BrowserServingAdaptersTests(unittest.TestCase):
         self.addCleanup(backend.close)
         old = project / "dist/index.html"
 
-        def package(client, *, out):
-            directory = Path(out)
+        (project / "node_modules").mkdir()
+
+        def package(command, **kwargs):
+            directory = Path(command[command.index("--outDir") + 1])
             directory.mkdir()
             (directory / "index.html").write_text("fresh")
-            return {"ok": True, "data": {"build_path": str(directory)}}
+            return {"ok": True, "diagnostics": [], "output": ""}
 
-        with mock.patch("engine_adapters.three_js.ThreeClient._package", package):
+        with mock.patch("engine_adapters.common.shared.package_manager", return_value="npm"), \
+                mock.patch("engine_adapters.common.shared.execute", side_effect=package):
             for mode in ("preview", "web"):
                 with self.subTest(mode=mode):
                     result = backend.create_session({"mode": mode, "rebuild": old.exists()})

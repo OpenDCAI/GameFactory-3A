@@ -1,5 +1,6 @@
 """Contracts of the project-bound Godot Client and its native tools."""
 
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -9,9 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from engine_adapters.godot import GodotClient, godot_client, native
-from engine_adapters.godot.assets import client as assets
-from engine_adapters.godot.assets.scene_bundle import stage_scene_bundle
+from engine_adapters.godot import GodotClient
 from pipeline.common import paths
 
 
@@ -142,34 +141,57 @@ class GodotAdapterTests(unittest.TestCase):
                 metadata.write_text(json.dumps(invalid))
                 self.assertError(self.client.assets.import_assets([row], dry_run=True))
 
+    @contextmanager
+    def godot_process(self, *reports, import_log="", inspect_log=""):
+        """Simulate the two Godot subprocesses, including the on-disk inspection report."""
+        pending = iter(reports)
+
+        def run(command, *, stdout, **kwargs):
+            if "--import" in command:
+                stdout.write(import_log.encode())
+            else:
+                self.assertIn("--script", command)
+                stdout.write(inspect_log.encode())
+                report = next(pending)
+                if report is not None:
+                    Path(command[-1]).write_text(json.dumps({"ok": True, **report}))
+            return subprocess.CompletedProcess(command, 0)
+
+        with mock.patch.dict(os.environ, {"A3GAME_GODOT_EXECUTABLE": sys.executable}), \
+                mock.patch("subprocess.run", side_effect=run) as process:
+            yield process
+
     def test_ordered_import_preflights_whole_batch(self):
-        row = {"path": str(self.project / 'main.tscn'), "kind": "scene"}
-        with mock.patch.object(godot_client._IMPORT, 'import_asset') as execute:
+        row = {"path": str(self.project / "main.tscn"), "kind": "scene"}
+        with self.godot_process() as process:
             self.assertError(self.client.assets.import_assets([row, {}]))
-            execute.assert_not_called()
+            process.assert_not_called()
 
     def test_ordered_import_preserves_partial_failure_receipts(self):
-        row = {"path": str(self.project / 'main.tscn'), "kind": "scene"}
-        with mock.patch.object(godot_client._IMPORT, 'import_asset', side_effect=[
-            {"ok": True, "resource_id": "res://first.tscn"}, {"ok": False, "error": "not loaded"}
-        ]) as execute:
+        row = {"path": str(self.project / "main.tscn"), "kind": "scene"}
+        with self.godot_process({"instantiable": True}, {}) as process:
             result = self.client.assets.import_assets([row] * 3)
-        self.assertError(result, "not loaded")
-        self.assertEqual(execute.call_count, 2)
+        self.assertError(result, "requested scene data")
+        self.assertEqual(process.call_count, 4)
         self.assertEqual([x["ok"] for x in result["data"]["items"]], [True, False])
         self.assertEqual(len(result["data"]["unattempted"]), 1)
 
     def test_resource_type_requires_native_readback(self):
-        for kind, details in (("model", {"is_mesh": True}), ("scene", {"instantiable": True}),
-                              ("motion", {"animations": ["walk"]}), ("texture", {"is_texture_2d": True}),
-                              ("audio", {"is_audio_stream": True}), ("material", {"is_material": True}),
-                              ("cg_video", {"resource_class": "VideoStreamTheora"})):
-            with self.subTest(kind=kind):
-                self.assertTrue(assets.resource_matches(kind, details))
-                self.assertFalse(assets.resource_matches(kind, {}))
+        for kind, suffix, details in (
+            ("model", ".glb", {"is_mesh": True}), ("scene", ".tscn", {"instantiable": True}),
+            ("motion", ".tres", {"animations": ["walk"]}), ("texture", ".png", {"is_texture_2d": True}),
+            ("audio", ".wav", {"is_audio_stream": True}), ("material", ".tres", {"is_material": True}),
+            ("cg_video", ".ogv", {"resource_class": "VideoStreamTheora"}),
+        ):
+            with self.subTest(kind=kind), self.godot_process(details, {}):
+                source = self.root / (kind + suffix)
+                source.write_bytes(b"fixture")
+                row = {"kind": kind, "path": str(source)}
+                self.assertOK(self.client.assets.import_assets([row]))
+                self.assertError(self.client.assets.import_assets([row]), f"requested {kind} data")
 
     def test_native_exit_zero_without_loaded_resource_is_failure(self):
-        with mock.patch.object(assets, 'execute', return_value={"ok": True}):
+        with self.godot_process(None):
             result = self.client.assets.import_assets([{"path": str(self.project / "main.tscn"), "kind": "scene"}])
         self.assertError(result)
         self.assertTrue((self.project / "main.tscn").exists())
@@ -182,8 +204,10 @@ class GodotAdapterTests(unittest.TestCase):
         for name in ("data.bin", "pic 1.png"):
             (self.root / name).write_bytes(b"test")
         self.assertOK(self.client.assets.import_assets([row], dry_run=True))
-        target, placement = assets._place_file(self.project, gltf, "model")
-        self.assertEqual(len(placement["files"]), 3)
+        with self.godot_process({"is_mesh": True}):
+            item = self.assertOK(self.client.assets.import_assets([row]))["items"][0]
+        target = self.project / item["resource_id"].removeprefix("res://")
+        self.assertEqual(len(item["placement"]["files"]), 3)
         self.assertEqual((target.parent / "pic 1.png").read_bytes(), b"test")
 
     def test_bundle_relocates_paths_and_omits_project_files(self):
@@ -193,8 +217,12 @@ class GodotAdapterTests(unittest.TestCase):
         (source / 'main.tscn').write_text('[gd_scene format=3 uid="uid://old"]\n'
                                           '[ext_resource type="Script" path="res://main.gd" id="1"]\n')
         (source / 'main.gd').write_text('extends Node')
-        folder, target, files = stage_scene_bundle(self.project, source)
-        self.assertEqual(len(files), 2)
+        with self.godot_process({"instantiable": True}):
+            data = self.assertOK(self.client.assets.import_assets([{"kind": "scene", "path": str(source)}]))
+        item = data["items"][0]
+        target = self.project / item["resource_id"].removeprefix("res://")
+        folder = target.parent
+        self.assertEqual(len(item["placement"]["files"]), 2)
         self.assertNotIn("uid://old", target.read_text())
         self.assertIn(f'res://{folder.relative_to(self.project).as_posix()}/main.gd', target.read_text())
         self.assertFalse((folder / 'project.godot').exists())
@@ -208,7 +236,7 @@ class GodotAdapterTests(unittest.TestCase):
         self.assertError(self.client.assets.import_assets([row], dry_run=True))
         row["options"] = {"entrypoint": "two.tscn"}
         self.assertOK(self.client.assets.import_assets([row], dry_run=True))
-        with mock.patch.object(assets, '_verify_import', return_value={"ok": False, "error": "failed"}):
+        with self.godot_process({}):
             result = self.client.assets.import_assets([row])
         self.assertError(result)
         self.assertEqual(result["data"]["items"][0]["placement"]["status"], "rolled_back")
@@ -220,16 +248,13 @@ class GodotAdapterTests(unittest.TestCase):
         for text, importing, ok in [(dummy, True, True), (dummy, False, False),
                                     (dummy + "ERROR: ERR_FILE_CORRUPT\n", True, False),
                                     ("ERROR: Error decoding embedded texture\n", True, False)]:
-            log = self.root / "native.log"
-            def run(*args, **kwargs):
-                kwargs["stdout"].write(text.encode())
-                return subprocess.CompletedProcess([], 0)
-            with self.subTest(text=text, importing=importing), mock.patch.object(native, 'godot_command', return_value=[]), \
-                    mock.patch.object(subprocess, 'run', side_effect=run):
-                result = native.execute(self.project, ['--headless'] + (['--import'] if importing else []), log)
-                self.assertEqual(result['ok'], ok)
-                if 'ERR_FILE_CORRUPT' in text:
-                    self.assertIn('ERR_FILE_CORRUPT', result['diagnostics'][0]['message'])
+            with self.subTest(text=text, importing=importing), self.godot_process(
+                {"instantiable": True}, import_log=text if importing else "", inspect_log="" if importing else text,
+            ):
+                result = self.client.build.compile()
+                self.assertEqual(result["ok"], ok, result)
+                if "ERR_FILE_CORRUPT" in text:
+                    self.assertIn("ERR_FILE_CORRUPT", result["diagnostics"][0]["message"])
 
     def test_web_export_requires_owned_preset_and_new_destination(self):
         out = self.project / 'export/index.html'
@@ -259,6 +284,64 @@ class GodotAdapterTests(unittest.TestCase):
         self.assertError(self.client.runtime.status("unknown"))
         self.assertError(self.client.runtime.stop("unknown"))
 
+    def test_runtime_caps_readiness_wait_and_closes_the_process(self):
+        options = {"headless": True, "ready_signal": "READY"}
+        self.assertError(self.client.runtime.launch(timeout=3601, engine_options=options))
+        process = mock.Mock(pid=1234)
+        process.poll.return_value = None
+        with mock.patch.dict(os.environ, {"A3GAME_GODOT_EXECUTABLE": sys.executable}), \
+                mock.patch("subprocess.Popen", return_value=process), \
+                mock.patch("engine_adapters.godot.runtime.time") as clock:
+            clock.monotonic.side_effect = [0, 29, 30]
+            started = self.assertOK(self.client.runtime.launch(timeout=121, engine_options=options))
+        clock.sleep.assert_called_once()
+        self.assertEqual(started["status"], "running")
+        self.client.close()
+        process.terminate.assert_called_once()
+        process.poll.return_value = 0
+        self.assertEqual(self.assertOK(self.client.runtime.status(started["handle"]))["status"], "stopped")
+
+    def test_assertions_require_usable_checkpoint_evidence(self):
+        checks = [{"op": "delta", "path": "score", "comparison": "eq", "value": 2},
+                  {"op": "input_sent", "key": "W", "phase": "down"},
+                  {"op": "equals", "step": 0, "path": "score", "value": 1}]
+        plan = {"steps": [{"action": "move", "key": "W"}, {"action": "wait"}], "assertions": checks}
+
+        def record(command, **kwargs):
+            request, directory = command[command.index("--") + 1:][:2]
+            actions = json.loads(Path(request).read_text())["actions"]
+            self.assertTrue(actions[0]["capture"])
+            self.assertNotIn("capture", actions[1])
+            out = Path(directory)
+            frame = out / "checkpoints/step-0000.png"
+            if usable:
+                frame.touch()
+            event = {"device": "keyboard", "input": "W", "pressed": True, "plan_index": 0}
+            (out / "actions.jsonl").write_text(json.dumps(event) + "\n")
+            (out / "report.json").write_text(json.dumps({
+                "status": "completed", "initial_observed_state": {"score": 1}, "observed_state": {"score": 3},
+                "executed_actions": [event],
+                "checkpoints": [{"plan_index": 0, "observed_state": {"score": 1}, "frame": str(frame)}],
+            }))
+            return subprocess.CompletedProcess(command, 0)
+
+        for usable, status, verdict in ((True, "passed", "pass"), (False, "inconclusive", "needs_review")):
+            with self.subTest(usable=usable), mock.patch.dict(os.environ, {"A3GAME_GODOT_EXECUTABLE": sys.executable}), \
+                    mock.patch("subprocess.run", side_effect=record):
+                data = self.assertOK(self.client.playtest.run(plan))
+                self.assertEqual(data["verdict"], verdict)
+                self.assertEqual([row["status"] for row in data["assertions"]], [status] * 3)
+        self.assertNotIn("capture", plan["steps"][0])
+
+    def test_invalid_checkpoint_index_is_rejected_before_launch(self):
+        for index in (-1, 1, True, "0"):
+            with self.subTest(index=index), mock.patch("subprocess.run") as process:
+                plan = {"steps": [{"action": "wait"}],
+                        "assertions": [{"op": "equals", "step": index, "path": "score", "value": 1}]}
+                for dry_run in (True, False):
+                    self.assertError(self.client.playtest.run(plan, dry_run=dry_run), "zero-based")
+                process.assert_not_called()
+
     def test_runtime_rejects_scene_symlink_outside_project(self):
         other = self.root / 'other.tscn'
         other.write_text("external")
@@ -272,8 +355,10 @@ class GodotAdapterTests(unittest.TestCase):
         self.assertError(json.loads(proc.stdout))
 
     def test_godot_executable_priority(self):
-        with mock.patch.dict(os.environ, {"A3GAME_GODOT_EXECUTABLE": sys.executable, "A3GAME_GODOT": "missing"}):
-            self.assertEqual(native.godot_command(self.project)[0], sys.executable)
+        with mock.patch.dict(os.environ, {"A3GAME_GODOT": "missing"}), \
+                self.godot_process({"instantiable": True}) as process:
+            self.assertOK(self.client.build.compile())
+            self.assertEqual(process.call_args.args[0][0], sys.executable)
 
     @unittest.skipUnless(os.environ.get("A3GAME_TEST_GODOT_EXECUTABLE"), "requires Godot 4")
     def test_real_godot_build_import_and_headless_runtime(self):
