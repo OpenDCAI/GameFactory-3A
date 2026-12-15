@@ -1,11 +1,9 @@
 """
 engine_adapters/blender/game
 
-The gameplay half of the Blender adapter: what a generated mechanic is built
-out of. `../runtime/` drives a *live* Blender for interactive inspection; this
-package instead simulates a whole match headlessly, bakes it onto keyframes and
-renders it, which is what a benchmark needs — a fixed-timestep run that produces
-the same video and the same numbers every time.
+The Blender adapter's gameplay modules simulate a match at a fixed timestep,
+bake it onto keyframes and render it. `../runtime.py` manages the Blender
+process for interactive and headless sessions.
 
     kernel       fixed-timestep loop, actors, event log, the `Game` base class
     prims        shared unit meshes; spawning, aiming, stretching, ribbons
@@ -24,11 +22,9 @@ separate implementations: `interactive` steps the same `tick()` at the same fixe
 timestep, and a played session records its input so `Game.run(source=...)` can
 re-render it offline and get the same run back.
 
-Everything here imports `bpy`, so it only loads inside Blender or a Python with
-the `bpy` wheel. A generated game subclasses `kernel.Game`, and the modules
-above are the vocabulary it writes in — see `../examples/`
-for four worked examples and `../../../agent_skills/engine_context/blender_api.md`
-for the API caveats they were written against.
+A generated game subclasses `kernel.Game`. Run modules that import `bpy`
+inside Blender or a Python environment with the `bpy` wheel. See
+`../../../agent_skills/engine_context/blender_api.md` for the client API.
 """
 from __future__ import annotations
 

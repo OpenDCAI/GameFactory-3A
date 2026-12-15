@@ -1,10 +1,9 @@
 """Create or adopt a Unity project with the Editor bridge in place."""
 
 import json
-import os
 from pathlib import Path
+from uuid import uuid4
 
-from ..common import shared
 from ..common.shared import install_runtime
 from . import native
 
@@ -80,9 +79,24 @@ def create_project(path: str, name: str = "", install_framework: bool = False,
                 if install_framework:
                     dependencies[_PARTICLE_PACKAGE] = "1.0.0"
             _write(manifest, json.dumps({"dependencies": dependencies}, indent=2) + "\n")
-        _write(root / "Assets" / "Scenes" / "Main.unity",
-               "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!29 &1\n"
-               "SceneSettings:\n  m_ObjectHideFlags: 0\n")
+        scene = root / "Assets/Scenes/Main.unity"
+        if not scene.exists():
+            _write(scene, "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!29 &1\n"
+                   "SceneSettings:\n  m_ObjectHideFlags: 0\n")
+        build_settings = settings.with_name("EditorBuildSettings.asset")
+        if not build_settings.exists():
+            meta = scene.with_suffix(".unity.meta")
+            if not meta.exists():
+                _write(meta, f"fileFormatVersion: 2\nguid: {uuid4().hex}\nDefaultImporter:\n  externalObjects: {{}}\n")
+            guid = next((line[5:].strip() for line in meta.read_text().splitlines()
+                         if line.startswith("guid:")), "")
+            if not guid:
+                raise ValueError("Main.unity.meta is missing its scene GUID")
+            _write(build_settings,
+                   "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!1045 &1\n"
+                   "EditorBuildSettings:\n  m_ObjectHideFlags: 0\n  serializedVersion: 2\n"
+                   "  m_Scenes:\n  - enabled: 1\n    path: Assets/Scenes/Main.unity\n"
+                   f"    guid: {guid}\n  m_configObjects: {{}}\n")
         created = True
 
     framework = {"status": "not_requested"}

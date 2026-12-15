@@ -56,10 +56,9 @@ scripts/engine_install/godot/install.sh \
   --json
 export A3GAME_GODOT_EXECUTABLE="$PWD/.tools/bin/godot4"
 export A3GAME_GODOT_PROJECT=/projects/MyGame
-python3 -m legacy_engine_adapters.godot --project "$A3GAME_GODOT_PROJECT" \
+python3 -m engine_adapters.godot --project "$A3GAME_GODOT_PROJECT" \
   create-project --name MyGame
-python3 -m legacy_engine_adapters.godot --project "$A3GAME_GODOT_PROJECT" \
-  validate-project
+python3 -m engine_adapters.cli godot validate-project --project "$A3GAME_GODOT_PROJECT"
 ```
 
 ## Installer guarantees
@@ -90,7 +89,7 @@ writes. Run `install.py --help` for all path/timeout options.
 ## Continue through the adapter
 
 This directory deliberately contains only the cross-platform installer. Project
-and gameplay operations belong to `legacy_engine_adapters.godot`; keeping them behind
+and gameplay operations belong to `engine_adapters.godot`; keeping them behind
 one CLI avoids making an agent discover and read a separate shell/batch wrapper
 for every operation.
 
@@ -100,13 +99,13 @@ After installation, use the adapter directly on Linux, macOS, or Windows:
 export A3GAME_GODOT_EXECUTABLE=/absolute/path/to/godot4
 export A3GAME_GODOT_PROJECT=/projects/MyGame
 
-python3 -m legacy_engine_adapters.godot --project "$A3GAME_GODOT_PROJECT" \
+python3 -m engine_adapters.godot --project "$A3GAME_GODOT_PROJECT" \
   create-project --name MyGame
-python3 -m legacy_engine_adapters.godot --project "$A3GAME_GODOT_PROJECT" \
+python3 -m engine_adapters.godot --project "$A3GAME_GODOT_PROJECT" \
   install-framework
-python3 -m legacy_engine_adapters.godot --project "$A3GAME_GODOT_PROJECT" \
+python3 -m engine_adapters.godot --project "$A3GAME_GODOT_PROJECT" \
   import-asset --source-json generated-asset.json --asset-type prop
-python3 -m legacy_engine_adapters.godot --project "$A3GAME_GODOT_PROJECT" launch-game
+python3 -m engine_adapters.godot --project "$A3GAME_GODOT_PROJECT" launch-game
 ```
 
 On Windows, replace `python3` with `python` or `%A3GAME_PYTHON%`. The JSON file
@@ -117,11 +116,8 @@ path.
 Builds require a project-owned preset in `export_presets.cfg`:
 
 ```bash
-python3 -m legacy_engine_adapters.godot --project "$A3GAME_GODOT_PROJECT" build \
+python3 -m engine_adapters.godot --project "$A3GAME_GODOT_PROJECT" build --mode release \
   --preset "Linux/X11" --output builds/game.x86_64
 ```
 
-Use a new output for the first adapter-managed export. Later replacement is
-allowed only while the signed ownership manifest and existing output content
-still match; altered/unmanaged outputs, linked paths, and protected project
-inputs fail before commit.
+Choose a new output path for each export. The adapter rejects existing destinations. Browser sessions that need to rebuild use a separate temporary directory.

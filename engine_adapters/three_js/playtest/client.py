@@ -117,21 +117,40 @@ def playtest(path: str, scenario: dict | None = None, output_dir: str = "",
                              timeout=timeout, env=environment)
     final = _last_json(result["output"])
     take = Path(str(final.get("output_dir") or evidence)).resolve()
+    if take.parent != evidence.resolve():
+        take = evidence
     # The child creates a dedicated take. A forced exit can happen before it
     # emits the final summary, so recover that take's partial evidence as well.
     if take == evidence and not final:
-        takes = [item for item in evidence.iterdir() if item.is_dir() and (item / "frames").is_dir()]
+        takes = [item for item in evidence.iterdir()
+                 if item.is_dir() and not item.is_symlink() and (item / "frames").is_dir()]
         if len(takes) == 1:
             take = takes[0]
     report_path = take / "report.json"
     try:
+        if take == evidence or report_path.is_symlink():
+            raise ValueError("No unique recorder take")
         report = json.loads(report_path.read_text(encoding="utf-8"))
+        if not isinstance(report, dict):
+            report = {}
     except (OSError, ValueError):
         report = {}
+    # Only accept evidence from this invocation's fresh take, never a previous report.
+    verified = (result["ok"] and not result.get("timed_out")
+                and final.get("report") == str(report_path)
+                and report.get("output_dir") == str(take)
+                and final.get("status") == report.get("status")
+                and final.get("source_hash") == report.get("source_hash")
+                and not any(report.get(k) for k in ("page_errors", "console_errors", "crash", "partial_plan")))
     artifacts = [{"type": "playtest_report", "path": str(report_path)}] if report else []
     for key, label in (("video", "playtest_video"), ("poster", "playtest_poster")):
-        if report.get(key):
-            artifacts.append({"type": label, "path": str(report[key])})
+        if preview and key == "video":
+            continue
+        file = Path(report[key]) if isinstance(report.get(key), str) else None
+        if file and file.is_file() and file.resolve().parent == take:
+            artifacts.append({"type": label, "path": str(file)})
+        else:
+            verified = False
     frames = take / "frames"
     if frames.is_dir() and any(frames.iterdir()):
         artifacts.append({"type": "playtest_frames", "path": str(frames)})
@@ -142,8 +161,14 @@ def playtest(path: str, scenario: dict | None = None, output_dir: str = "",
                          state_confirmed(initial, {"applied": True, "state": initial_observed}))
     gate_reason = report.get("input_gate_reason")
     input_trace = report.get("input_trace")
-    complete = result["ok"] and report.get("status") == "completed"
-    preview_complete = preview and result["ok"] and report.get("status") == "preview_completed"
+    count = max(1, int(duration * fps + 0.5))
+    video = report.get("video_metadata")
+    complete = (verified and not preview and report.get("status") == "completed"
+                and report.get("frames") == report.get("target_frames") == count
+                and report.get("recorded_seconds") == count / fps
+                and isinstance(video, dict) and video.get("frames") == count
+                and video.get("fps") == fps and video.get("width") == width and video.get("height") == height)
+    preview_complete = preview and verified and report.get("status") == "preview_completed"
     if complete:
         verdict, rows = evaluate(state, assertions, initial, applied if initial_confirmed else {},
                                  inputs=input_trace if isinstance(input_trace, list) else None)
@@ -172,13 +197,8 @@ def playtest(path: str, scenario: dict | None = None, output_dir: str = "",
 
 
 def _last_json(output: str) -> dict:
-    for line in reversed((output or "").splitlines()):
-        line = line.strip()
-        if line.startswith("{"):
-            try:
-                data = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(data, dict):
-                return data
-    return {}
+    try:
+        data = json.loads(output.rstrip().splitlines()[-1])
+    except (IndexError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}

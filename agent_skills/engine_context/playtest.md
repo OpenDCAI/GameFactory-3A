@@ -1,8 +1,8 @@
-# 自动试玩契约
+# Automated Playtest Contract
 
-只在自动试玩时读取。游戏自己提供可观测状态，不导入 Adapter。示例假定游戏实现 `jump`，每次跳跃把 `jumps` 加一。
+Read this document only when running automated playtests. Games expose observable state directly and do not import adapters. The example below assumes a game implements `jump`, incrementing `jumps` by 1 on each jump.
 
-## Client：`c.playtest.run(plan)`
+## Client: `c.playtest.run(plan)`
 
 ```json
 {
@@ -13,27 +13,29 @@
 }
 ```
 
-- `setup` 可选。非 `wait` 步骤需要 `key` 或 `setup.action_bindings`，用下表的引擎键名。Client 不接受 `move{x,y}`。步骤总时长不能超过录制秒数。`recording.out` 指定证据目录。
-- `get` 钩子返回当前状态，如 `{"jumps":0}`。仅在请求 `initial_state` 或 `setup.seed` 时需要 `apply`；先应用，再返回 `{"applied":true,"state":{"jumps":0}}`，随后 `get` 也要读到请求值。裸状态不是应用回执。无初始化钩子时省略初态和种子。
+- `setup` is optional. Non-`wait` steps require `key` or `setup.action_bindings` using the engine key names in the table below. Clients do not accept `move{x,y}`. Total step duration must not exceed `recording.duration`. Use `recording.out` to specify the evidence directory.
+- The `get` hook returns the current state, e.g. `{"jumps":0}`. The `apply` hook is required only when `initial_state` or `setup.seed` is requested; apply the state first, return `{"applied":true,"state":{"jumps":0}}`, and ensure subsequent `get` calls reflect the requested values. A bare state object is not a valid apply receipt. Omit `initial_state` and `seed` when no initialization hook is implemented.
 
-| 引擎 | 空格 / 字母键示例 | 游戏内 get / apply | 输入与鼠标说明 |
+| Engine | Space / Key Examples | In-Game get / apply Hooks | Input & Mouse Notes |
 |---|---|---|---|
-| Unity | `space` / `w` / `return` / `escape` | 场景内 MonoBehaviour 的 `string GetStateSnapshot()` / `string ApplyTestState(string json)` | 返回 JSON 字符串。macOS `system_events`（默认）优先走 Quartz 边沿注入，支持 Return/Escape/Tab、持续按住与归一化 `[0,1]` 坐标鼠标；`engine_options={"input_backend":"input_system"}` 走跨平台虚拟键盘注入（需启用 Input System 包，支持键盘持续按住，不支持 `mouse_*` 动作） |
-| UE5 | `SpaceBar` / `W` / `LeftMouseButton` | 当前 GameMode 的 `UFUNCTION`：`FString GetStateSnapshot()` / `FString ApplyTestState(FString Json)` | 返回 JSON 字符串。支持键盘键名、`LeftMouseButton`/`RightMouseButton` 按键及归一化 `[0,1]` 坐标鼠标（`mouse_move/click/down/up/hold/drag`）。打包试玩需提前[安装录制插件](ue5_api.md) |
-| Godot | `Space` / `W` | 场景根节点 `get_test_state()` / `apply_test_state(requested)` | 返回 Dictionary。键盘事件同时带逻辑键和物理键 |
-| Three.js | `Space` / `KeyW` / `Mouse0` | `globalThis.__A3GAME_GAME__.getState()` / `applyTestState(requested)` | 返回对象；保留模板 `host.tick(dt)` 与 `host.container`，录制时暂停自己的时钟；动作支持 `hold: true` 持续按住、DOM `click` 及 `Mouse0` 绑定 |
-| Blender | `SPACE` / `W` | 原生 `game.py` 的 `get_test_state(state)` / `apply_test_state(state, requested)` | 字典；`tick(state, keys)` 按模拟步读取按键 |
+| Unity | `space` / `w` / `return` / `escape` | Scene MonoBehaviour: `string GetStateSnapshot()` / `string ApplyTestState(string json)` | Returns a JSON string. macOS `system_events` (default) uses Quartz edge injection and supports Return/Escape/Tab, sustained holds, and normalized `[0,1]` mouse coordinates; `engine_options={"input_backend":"input_system"}` uses cross-platform virtual keyboard injection (requires the Input System package; supports sustained holds, does not support `mouse_*` actions). |
+| UE5 | `SpaceBar` / `W` / `LeftMouseButton` | Active GameMode `UFUNCTION`: `FString GetStateSnapshot()` / `FString ApplyTestState(FString Json)` | Returns a JSON string. Supports keyboard key names, `LeftMouseButton`/`RightMouseButton`, and normalized `[0,1]` viewport mouse actions (`mouse_move/click/down/up/hold/drag`). Packaged playtesting requires [installing the recording plugin](ue5_api.md) beforehand. |
+| Godot | `Space` / `W` | Scene root node: `get_test_state()` / `apply_test_state(requested)` | Returns a Dictionary. Keyboard events include both logical and physical keycodes. |
+| Three.js | `Space` / `KeyW` / `Mouse0` | `globalThis.__A3GAME_GAME__.getState()` / `applyTestState(requested)` | Returns an object; keep template `host.tick(dt)` and `host.container` and pause internal clocks while recording; supports `hold: true`, DOM `click`, and `Mouse0` bindings. |
+| Blender | `SPACE` / `W` | Native `game.py`: `get_test_state(state)` / `apply_test_state(state, requested)` | Returns a dict; `tick(state, keys)` reads active keys per simulation step. |
 
-- 鼠标动作（Unity macOS Quartz / UE5 视口指针）：支持 `mouse_move`、`mouse_click`、`mouse_down`、`mouse_up`、`mouse_hold`、`mouse_drag`，坐标 `x`/`y`（拖拽另加 `to_x`/`to_y`）为 `[0, 1]` 视口归一化值，`button` 可选 `left`/`right`/`middle`（默认 `left`）。
+- Mouse actions (Unity macOS Quartz / UE5 viewport pointer): supports `mouse_move`, `mouse_click`, `mouse_down`, `mouse_up`, `mouse_hold`, and `mouse_drag`. Coordinates `x`/`y` (plus `to_x`/`to_y` for drags) are normalized `[0, 1]` viewport values; `button` is optionally `left`/`right`/`middle` (default `left`).
 
-## 断言与判定
+## Assertions and Verdicts
 
-- `equals` 使用 `path`（点分字段）和 `value`；`event_occurred` 使用 `event`，默认查 `events` 字符串数组。
-- `compare` 比较数值，`delta` 比较末值减初值；均需 `path`、`comparison`（`eq/lt/lte/gt/gte`）和 `value`。`delta` 需要首帧状态，优先用于 Unity、UE、Godot。
-- `input_sent` 需要 `key` 和 `phase`（`down/up`，点按后端用 `tap`）。仅验证输入轨迹，不能代替玩法断言。Blender 当前不提供这类轨迹。
-- `ok` 表示操作完成。Client 看 `data.verdict`：`pass` / `fail` / `needs_review`。若 `ok=false`，先看 `diagnostics`。没断言、缺观测或 `dry_run` 都不能作为通过证据。
+- `equals` uses `path` (dot-separated field) and `value`; `event_occurred` uses `event` and checks the `events` string array by default.
+- `compare` checks numeric values and `delta` checks `(final - initial)`; both require `path`, `comparison` (`eq/lt/lte/gt/gte`), and `value`. `delta` requires an initial-frame snapshot and is preferred for Unity, UE5, and Godot.
+- `input_sent` requires `key` and `phase` (`down/up`, or `tap` for tap-only backends). It verifies only the input trace and does not replace gameplay assertions. Blender does not currently emit input traces.
+- `ok` indicates operation completion. On Clients, check `data.verdict`: `pass` / `fail` / `needs_review`. If `ok=false`, inspect `diagnostics` first. Runs without assertions, without state observations, or with `dry_run` cannot count as passing evidence.
 
-## MCP 与旧 CLI
+## MCP and CLI
 
-- **MCP（`python -m engine_adapters`）**：`playtest` 工具底层直接调用 `<Engine>Client.playtest.run(plan)`，既支持直接传 Client 的 `plan`，也兼容传 `scenario` + `duration`/`fps`/`main_scene`。返回统一信封 `{operation, ok, data, artifacts, diagnostics}`，玩法结论同样看 `data.verdict`（`pass` / `fail` / `needs_review`）。
-- **原始 CLI**：`pipeline.code_gen.playtest.run --action-plan` 读取的是原始 `scenario` 或动作数组，结果看 `playtest_result`（只有 `passed` 表示玩法通过）。
+- **MCP (`python -m engine_adapters`)**: The `playtest` tool calls `<Engine>Client.playtest.run(plan)` directly and accepts either a Client `plan` or `scenario` + `duration`/`fps`/`main_scene`. It returns the standard envelope `{operation, ok, data, artifacts, diagnostics}`, with the gameplay verdict in `data.verdict` (`pass` / `fail` / `needs_review`).
+- The unified CLI uses `python -m engine_adapters.cli <engine> playtest --project <path> --args-file <request.json>` with `plan` or `scenario` inside the request.
+- The recording command `python -m pipeline.code_gen.playtest.run --engine <engine> --project <path> --action-plan <plan.json>` accepts a V2 plan, scenario or action array. Pass `--out-dir` to select the parent directory for the take. Only `playtest_result="passed"` confirms a gameplay pass. Unity uses the Editor Game view dimensions.
+- In a scenario, place `action_bindings`, `initial_state` and `seed` alongside `actions`. In a V2 plan, put those fields and the optional scene `map` under `setup`. Use `engine_options.input_backend` to select a Unity input backend.

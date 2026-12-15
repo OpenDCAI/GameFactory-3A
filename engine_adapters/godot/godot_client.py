@@ -26,7 +26,8 @@ def _config(path):
     result = {section: {}}
     if path.is_file():
         for line in path.read_text(encoding="utf-8-sig").splitlines():
-            line = line.strip()
+            # A semicolon starts a comment only outside quoted Variant strings.
+            line = re.match(r'(?:[^";]|"(?:\\.|[^"\\])*")*', line)[0].strip()
             if match := re.fullmatch(r"\[([^\]]+)\]\s*(?:;.*)?", line):
                 section = match[1]
                 result.setdefault(section, {})
@@ -254,7 +255,7 @@ class GodotClient(_Client):
         if mode in {"player", "web"} and map is not None:
             raise UnsupportedCapability("A packaged Godot build uses its exported main scene")
         keys = ("build_path", "port") if mode == "web" else ("headless", "ready_signal")
-        options = checked_options(engine_options, *(keys + (("build_path",) if mode == "player" else ())))
+        options = checked_options(engine_options, *(keys + (("build_path",) if mode == "player" else ()))).copy()
         scene = self._scene(map) if map is not None else ""
         port = options.get("port", 0)
         if type(port) is not int or not 0 <= port <= 65535:

@@ -1,14 +1,6 @@
 @echo off
-setlocal
-set "SCRIPT_DIR=%~dp0"
-for %%I in ("%SCRIPT_DIR%..\..") do set "REPOSITORY_ROOT=%%~fI"
-set "PYTHONPATH=%REPOSITORY_ROOT%;%PYTHONPATH%"
-
-if defined A3GAME_PYTHON (
-  set "PYTHON_BIN=%A3GAME_PYTHON%"
-) else (
-  set "PYTHON_BIN=python"
-)
-
-"%PYTHON_BIN%" -m legacy_engine_adapters.three_js.cli import-asset %*
+setlocal EnableExtensions
+for %%I in ("%~dp0..\..\..") do set "PYTHONPATH=%%~fI;%PYTHONPATH%"
+if not defined A3GAME_PYTHON set "A3GAME_PYTHON=python"
+"%A3GAME_PYTHON%" -m engine_adapters.cli three_js import-asset %*
 exit /b %ERRORLEVEL%

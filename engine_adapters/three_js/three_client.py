@@ -206,7 +206,9 @@ class ThreeClient(_Client):
     @v2_operation("playtest.run")
     def _run(self, plan, *, dry_run=False, timeout=1800, engine_options=None):
         checked_timeout(timeout)
-        options = checked_options(engine_options, "playwright_root", "browser_executable", "browsers_path", "ffmpeg")
+        options = checked_options(engine_options, "playwright_root", "browser_executable", "browsers_path",
+                                  "library_path", "ffmpeg", "url", "recorder").copy()
+        recorder = checked_options(options.pop("recorder", None), "actions", "hold", "warmup", "look")
         if any(not isinstance(value, str) or not value for value in options.values()):
             raise ValueError("Playtest engine options must be nonempty paths")
         if "browser_executable" in options and not Path(options["browser_executable"]).is_file():
@@ -219,6 +221,13 @@ class ThreeClient(_Client):
         steps = timed_keys(scenario, request.get("duration", 12))
         scenario["actions"] = [{"id": row["action"], "keys": [row["key"]] if "key" in row else [],
                                 "duration_ms": row["duration_ms"]} for row in steps]
+        if "actions" in recorder:
+            if steps:
+                raise ValueError("Use either timed steps or a raw recorder action list")
+            raw_actions = recorder["actions"]
+            if raw_actions is not None and not isinstance(raw_actions, list):
+                raise ValueError("Recorder actions must be an array")
+        scenario.update(recorder)
         if dry_run:
             return {"ok": True, "dry_run": True, "verdict": "needs_review", "request": request}
         deadline = time.monotonic() + timeout
@@ -234,6 +243,8 @@ class ThreeClient(_Client):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return {"ok": False, "timed_out": True, "error": "No time left to start Vite"}
+        if "url" in options:
+            return plan_verdict(playtest(str(root), timeout=remaining, **request, **options))
         runtime = self._sessions.run_game(str(root), auto_port=True, wait_seconds=min(remaining, 30))
         handle = runtime["instance_id"]
         try:

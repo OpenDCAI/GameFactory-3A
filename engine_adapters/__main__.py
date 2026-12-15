@@ -214,10 +214,12 @@ def import_asset(
         return _error("assets.import_assets", str(exc))
 
     if isinstance(source, list):
-        sources = [
-            ({**row, "path": row.pop("source")} if isinstance(row, dict) and "source" in row and "path" not in row else row)
-            for row in (dict(item) if isinstance(item, dict) else item for item in source)
-        ]
+        sources = []
+        for item in source:
+            if isinstance(item, dict) and "source" in item and "path" not in item:
+                item = dict(item)
+                item["path"] = item.pop("source")
+            sources.append(item)
     else:
         sources = [{"path": source, "kind": asset_type, **({"options": options} if options else {})}]
     resolved_timeout = 900 if timeout is None else timeout
@@ -390,6 +392,7 @@ def playtest(
     dry_run: bool = False,
     build_path: str = "",
     engine_options: dict | None = None,
+    output_dir: str = "",
 ) -> dict[str, Any]:
     """Run a recorded playtest with real inputs via `<Engine>Client.playtest.run`."""
     try:
@@ -397,32 +400,39 @@ def playtest(
     except (OSError, ValueError, TypeError) as exc:
         return _error("playtest.run", str(exc))
 
-    request_plan: dict[str, Any]
+    if plan is not None and scenario is not None:
+        return _error("playtest.run", "Use either plan or scenario")
+    opts = dict(engine_options or {})
     if plan is not None:
         request_plan = dict(plan)
     else:
-        raw = dict(scenario or {})
-        recording: dict[str, Any] = {"duration": duration, "fps": fps}
+        raw = scenario or {}
+        recording = {"duration": duration, "fps": fps}
         if width is not None:
             recording["width"] = width
         if height is not None:
             recording["height"] = height
+        setup = {key: raw[key] for key in ("action_bindings", "initial_state", "seed")
+                 if raw.get(key) is not None}
         request_plan = {
+            "setup": setup,
             "steps": raw.get("steps", raw.get("actions", [])),
             "recording": recording,
+            "assertions": raw.get("assertions", []),
         }
-        if raw.get("action_bindings"):
-            request_plan["action_bindings"] = raw["action_bindings"]
-        if raw.get("assertions"):
-            request_plan["assertions"] = raw["assertions"]
-        if raw.get("initial_state"):
-            request_plan["initial_state"] = raw["initial_state"]
-        if raw.get("seed") is not None:
-            request_plan["seed"] = raw["seed"]
-        if main_scene:
-            request_plan["map"] = main_scene
+        if "input_backend" in raw:
+            opts.setdefault("input_backend", raw["input_backend"])
+    if main_scene:
+        setup = request_plan.get("setup") or {}
+        if not isinstance(setup, dict):
+            return _error("playtest.run", "plan.setup must be an object")
+        request_plan["setup"] = {**setup, "map": main_scene}
+    if output_dir:
+        recording = request_plan.get("recording") or {}
+        if not isinstance(recording, dict):
+            return _error("playtest.run", "plan.recording must be an object")
+        request_plan["recording"] = {**recording, "out": output_dir}
 
-    opts = dict(engine_options or {})
     if build_path:
         opts["build_path"] = build_path
 

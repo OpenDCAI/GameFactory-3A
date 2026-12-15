@@ -1,8 +1,7 @@
 """Record one generated game playtest.
 
-The engine switch lives here so a second engine can be added without leaking
-its recording implementation into an adapter. Everything about *how* a take
-is captured belongs to `engine_adapters/<engine>/playtest/`.
+Translate command-line recording options to the same V2 playtest used by MCP.
+The selected Client owns engine startup, recording and shutdown.
 
 Recording a three.js game on a headless box needs three things the game
 itself does not carry: a Playwright install, a browser, and the shared
@@ -23,9 +22,9 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from engine_adapters.__main__ import PLAYTEST
+from engine_adapters.__main__ import CLIENTS, Project, playtest
 
-SUPPORTED_ENGINES = tuple(PLAYTEST)
+SUPPORTED_ENGINES = tuple(CLIENTS)
 
 _RECORDER_LAYOUT = {
     "playwright_root": ".",
@@ -96,42 +95,58 @@ def record_playtest(
             scenario = {"actions": scenario}
         if not isinstance(scenario, dict) or not isinstance(scenario.get("actions", []), list):
             raise ValueError("Action plan must be an array or a scenario with an actions array")
+        is_plan = any(field in scenario for field in ("setup", "recording"))
         options: dict[str, Any] = {}
         if name == "blender":
-            settings = json.loads(Path(spec).expanduser().read_text(encoding="utf-8")) if spec else {}
-            if not isinstance(settings, dict):
-                raise ValueError("Blender spec must be a JSON object")
-            options.update(blender=str(blender or ""), ffmpeg=str(ffmpeg or ""), spec=settings,
-                           samples=samples, device=device, no_render=no_render)
+            if spec:
+                options["spec"] = json.loads(Path(spec).expanduser().read_text(encoding="utf-8"))
+            if blender:
+                options["blender"] = str(blender)
+            if no_render:
+                options["no_render"] = True
+            else:
+                options.update(samples=samples, device=device)
+                if ffmpeg:
+                    options["ffmpeg"] = str(ffmpeg)
         elif name == "three_js":
             derived = resolve_recorder_root(recorder_root)
-            options.update(
-                url=url, hold=hold, warmup=warmup or None, look="" if look == "auto" else look,
-                playwright_root=str(playwright_root or derived.get("playwright_root", "")),
-                browser_executable=str(browser_executable or ""),
-                browsers_path=str(browsers_path or derived.get("browsers_path", "")),
-                library_path=str(library_path or derived.get("library_path", "")),
-                ffmpeg=str(ffmpeg or ""),
-            )
-        session = None
-        handle = ""
-        try:
-            if name == "three_js" and not url and not dry_run:
-                from engine_adapters.three_js.runtime import DevSessions
+            paths = {"url": url, "playwright_root": playwright_root or derived.get("playwright_root"),
+                     "browser_executable": browser_executable, "browsers_path": browsers_path or derived.get("browsers_path"),
+                     "library_path": library_path or derived.get("library_path"), "ffmpeg": ffmpeg}
+            options.update({key: str(value) for key, value in paths.items() if value})
+            # Keep browser-specific keys/taps and automatic discovery for raw plans.
+            recorder = {}
+            if not is_plan:
+                actions = scenario.get("actions")
+                if ("steps" not in scenario and not scenario.get("action_bindings")
+                        and not any(isinstance(row, dict) and "key" in row for row in actions or [])):
+                    recorder["actions"] = scenario.pop("actions", None)
+                recorder.update({k: scenario[k] for k in ("hold", "warmup", "look") if k in scenario})
+            if hold:
+                recorder["hold"] = hold
+            if warmup:
+                recorder["warmup"] = warmup
+            if look != "auto":
+                recorder["look"] = look
+            if recorder:
+                options["recorder"] = recorder
 
-                session = DevSessions()
-                runtime = session.run_game(str(project_path), auto_port=True, wait_seconds=min(timeout, 30))
-                handle = runtime.get("instance_id", "")
-                if not runtime.get("http_ready"):
-                    raise ValueError(f"Vite dev server did not become ready; see {runtime.get('log')}")
-                options["url"] = runtime["url"]
-            result = PLAYTEST[name](
-                str(project_path), output_dir=str(out), scenario=scenario, duration=duration,
-                fps=fps, width=width, height=height, timeout=timeout, dry_run=dry_run, **options,
-            )
-        finally:
-            if session is not None and handle:
-                session.run_game(str(project_path), action="stop", instance_id=handle)
+        recording = {"duration": duration, "fps": fps}
+        if name != "unity3d":
+            recording.update(width=width, height=height)
+        if is_plan:
+            scenario["recording"] = {**recording, **scenario.get("recording", {})}
+            out = output_dir or scenario["recording"].get("out") or out
+            request = {"plan": scenario}
+        else:
+            request = {"scenario": scenario, **recording}
+        response = playtest(Project(str(project_path), name), **request, output_dir=str(out),
+                            engine_options=options, dry_run=dry_run, timeout=timeout)
+        result = {**response, **response["data"]}
+        if dry_run and response["ok"]:
+            result.setdefault("playtest_result", "inconclusive")
+        if not response["ok"]:
+            result["errors"] = [row["message"] for row in response["diagnostics"]]
     except (OSError, TypeError, ValueError) as exc:
         result = {"ok": False, "error": str(exc)}
     return {
@@ -146,7 +161,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--project", required=True, help="Game project directory")
     parser.add_argument("--url", default="", help="Running dev server; defaults to the adapter's dev-server URL")
     parser.add_argument("--out-dir", default="", help="Defaults to <project>/.a3game/playtest/<timestamp>")
-    parser.add_argument("--action-plan", default="", help="JSON array or {warmup?,hold?,look?,actions:[...]}; overrides discovery")
+    parser.add_argument("--action-plan", default="", help="JSON action array, scenario object or V2 plan")
     parser.add_argument("--hold", default="", help="Comma-separated actions or key codes held for the whole take")
     parser.add_argument("--warmup", type=float, default=0.0, help="Seconds simulated but not captured, for countdowns and spawns")
     parser.add_argument("--look", choices=("auto", "pan", "off"), default="auto", help="Camera sweep; auto disables it under drag-look")

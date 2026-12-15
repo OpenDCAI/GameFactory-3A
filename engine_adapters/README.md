@@ -1,12 +1,14 @@
-# 精简版引擎 Adapter
+# Simplified Engine Adapters
 
-按 [引擎参考](../agent_skills/engine_context/engine_overview.md) 选择一个引擎。游戏使用原生 API。Python Client、CLI 和 MCP 只用于工程外自动化。三种入口默认创建原生工程；框架需显式选择。Unity 新工程可传 `install_dependencies=true` 加入 glTFast。Three.js 新工程默认安装依赖，含 Playwright。
+Choose an engine from the [Engine Reference](../agent_skills/engine_context/engine_overview.md). Generated games use native engine APIs. The Python Clients, CLI, and MCP Server are out-of-project automation tools only. All three entry points create native projects by default; framework templates must be selected explicitly. New Unity projects can pass `install_dependencies=true` to include glTFast. New Three.js projects install dependencies (including Playwright) by default.
 
-MCP 根据 `project.engine` 分派 `create_project`、`build_game`、`run_game`、`import_asset`、`bind_asset` 和 `playtest`。`engine_adapters/browser_serving` 已适配新版 `engine_adapters`（支持 Three.js、Godot Web、Unity WebGL、UE5 Pixel Streaming 原生工程直连浏览器游玩）。旧安装脚本、`operators/gen_3d_object/funcs/asset_import.py`、VFX 技能及部分历史测试仍使用 [兼容包](../legacy_engine_adapters/README.md)。Unity 旧示例依赖旧版 `A3GameRuntime`，不作为新版原生验收入口。
+The MCP Server dispatches `create_project`, `build_game`, `run_game`, `import_asset`, `bind_asset`, and `playtest` based on `project.engine`. The tools `project_info`, `validate_project`, `list_assets` and `playtest_logs` provide inspection and diagnostics. `engine_adapters/browser_serving` is integrated with the simplified adapters (supporting browser play for native Three.js, Godot Web, Unity WebGL, and UE5 Pixel Streaming projects).
 
-## 启动
+## Startup
 
-从仓库根目录执行，MCP 需要 Python 3.10+ 和 `mcp` SDK。原生操作需要项目对应的引擎。CLI 可独立于 MCP SDK 执行。
+Run from the repository root. MCP requires Python 3.10+ and the `mcp` SDK. Native operations require the corresponding engine installation. The CLI can run without the `mcp` SDK.
+
+Browser Serving is optional. Install its gateway dependencies with `python -m pip install -r engine_adapters/browser_serving/requirements.txt`. Install `gradio` as well for the Admin UI or the `all` launcher.
 
 ```bash
 python -m pip install -r engine_adapters/requirements.txt
@@ -14,11 +16,11 @@ export A3GAME_GODOT_EXECUTABLE=/absolute/path/to/godot4
 python -m engine_adapters
 ```
 
-例如在 MCP 客户端中将 `command` 配置为安装了 SDK 的 Python 绝对路径、`args` 配置为 `["-m", "engine_adapters"]`，工作目录设为仓库根目录，并在环境变量中传入引擎路径。该进程使用 stdio，不是 HTTP 服务。
+For example, configure your MCP client with `command` set to the absolute path of the Python interpreter that has `mcp` installed, `args` set to `["-m", "engine_adapters"]`, the working directory set to the repository root, and engine executable paths passed via environment variables. The server communicates over stdio, not HTTP.
 
-## CLI 和生成资产
+## CLI and Generated Assets
 
-CLI 和 MCP 调用相同的引擎实现。`run` 随 CLI 运行，按 Ctrl-C 停止。需要按 `instance_id` 查询和停止时，通过同一个 MCP 会话操作。
+The CLI and MCP invoke the same engine implementations. `run` stays attached to the CLI process and stops on Ctrl-C. When querying or stopping a running instance by `instance_id`, use the same MCP session.
 
 ```bash
 python -m engine_adapters.cli three_js create-project --project /absolute/game
@@ -30,27 +32,29 @@ python -m pipeline.code_gen.playtest.run --engine unity3d --project /absolute/ga
   --action-plan /absolute/plan.json --timeout 300
 ```
 
-资产描述符使用 `game_id`、`task_id`、可选的 `run_id` 和 `task_kind`，以及如 `glb_path` 或 `retargeted_fbx_path` 的 `artifact_key`。
+The CLI accepts the same V2 arguments via `--args` or `--args-file`. The `open_browser` convenience flag belongs to the CLI. Use `--batch-file` with `import-asset` for an ordered array of `{"path": ..., "kind": ...}` objects. See the [launcher guides](../scripts/engine_install/README.md) for platform scripts.
 
-没有标准任务目录的归档可直接传本地绝对路径。`import-asset` 用 `--source` 指定本地文件，用 `--descriptor` 指定任务描述符，二选一。
+Asset descriptors use `game_id`, `task_id`, optional `run_id` and `task_kind`, and an `artifact_key` such as `glb_path` or `retargeted_fbx_path`.
 
-Unity `playtest` 支持 `scenario.input_backend="input_system"`，适用于启用了 Input System 并通过它读取键盘的项目（macOS 鼠标事件需使用默认的 `system_events` + Quartz）。使用 `action_bindings` 声明动作对应的键，录制报告会保留 Unity 读回的实际按键和每次录制的文件。Unity FBX `avatar`/`motion` 导入支持 `options.humanoid`（bool）与 `options.avatar`（源 Humanoid Avatar 的 `Assets/...fbx` 路径），默认不传即按 Generic rig 导入。Unity 原生场景资源包使用 `import_asset(asset_type="scene")`。包里有多个场景时，在 `options.entry_asset` 指定 `Assets/...unity`。
+Archives without a standard task directory can be passed as an absolute local path. `import-asset` accepts either `--source` for a local file or `--descriptor` for a task descriptor (mutually exclusive).
 
-Three.js `playtest` 原始计划中，顶层或动作级 `hold` 仅用于持续按住型按键动作（如 `KeyW`→`forward` 移动），不要对点按型动作（如 `Space`→`attack`/`jump`）同时写 `hold`。
+Unity `playtest` accepts `engine_options={"input_backend":"input_system"}` for projects that read keyboard input via the Input System package (macOS mouse events require the default `system_events` + Quartz backend). Declare key mappings in `action_bindings`; the recording report preserves the actual keys observed by Unity and the recorded files. Unity FBX `avatar`/`motion` import supports `options.humanoid` (bool) and `options.avatar` (`Assets/...fbx` path to a source Humanoid Avatar); omitting them defaults to a Generic rig. Native Unity scene bundles use `import_asset(asset_type="scene")`; when a bundle contains multiple scenes, specify `Assets/...unity` via `options.entry_asset`.
 
-UE5 `build_game(mode="package")` 调用 UAT，按项目的默认地图配置 Cook，归档到 `output` 或本次构建目录，返回可用于 `run_game(mode="player")` 和 `playtest` 的 `build_path`。首次 Cook 会编译 Shader。打包模式默认等待 1800 秒。macOS App Sandbox 签名包首次启动时创建容器，可先通过 `run_game(mode="player")` 启停，再传相同 `build_path` 给 `playtest`。
+In raw Three.js `playtest` plans, top-level or action-level `hold` should only be used for sustained key-hold actions (e.g., `KeyW` -> `forward` movement); do not set `hold` on tap actions (e.g., `Space` -> `attack`/`jump`).
 
-Godot 本地场景包使用 `import_asset(asset_type="scene", options={"entrypoint":"levels/main.tscn"})`，`source` 是目录的绝对路径或 pipeline descriptor。只有一个 `.tscn` 时可不传 `entrypoint`。返回的 `resource_id` 可作为 `run_game` 的 `main_scene`。例如：
+UE5 `build_game(mode="package")` invokes UAT, cooks the project's default map configuration, archives the build into `output` or the run build directory, and returns a `build_path` usable by `run_game(mode="player")` and `playtest`. The first cook compiles shaders; package mode defaults to a 1800-second timeout. On macOS, App Sandbox signed bundles initialize their container on first launch—start and stop the bundle once with `run_game(mode="player")`, then pass the same `build_path` to `playtest`.
+
+Local Godot scene bundles use `import_asset(asset_type="scene", options={"entrypoint":"levels/main.tscn"})`, where `source` is an absolute directory path or pipeline descriptor. `entrypoint` may be omitted when only one `.tscn` exists. The returned `resource_id` can be passed as `main_scene` to `run_game`:
 
 ```bash
 python -m engine_adapters.godot --project /absolute/game import-asset \
   --source /absolute/scene-bundle --asset-type scene --entrypoint levels/main.tscn
 ```
 
-UE5 本地场景清单使用 `import_asset(asset_type="scene", options={"map_path":"/Game/Maps/Layout"})`，返回可传给 `main_scene` 的地图资源 ID。同名地图不会覆盖。
+Local UE5 scene manifests use `import_asset(asset_type="scene", options={"map_path":"/Game/Maps/Layout"})`, returning a map resource ID usable as `main_scene`. Existing maps with the same name are not overwritten.
 
-Blender 的 `audio` 和 `cg_video` 导入会用 Blender 原生 API 读取媒体。绑定音频时用 `scene.blend::Speaker`，绑定视频时指定 mesh，并用 `options.node` 选择其活动材质的 Image Texture 节点。操作保存并读回引用，不接管播放时机。
+Blender `audio` and `cg_video` imports load media via native Blender APIs. Bind audio with `scene.blend::Speaker`, and bind video by targeting a mesh and selecting the active material's Image Texture node via `options.node`. Binding saves and verifies the reference without taking over playback timing.
 
-## 复验
+## Verification
 
-先核对实际引擎版本和项目路径，再验证导入、构建、启动与[试玩](../agent_skills/engine_context/playtest.md)。UE 打包试玩前需显式启用录制插件，见 [UE 交付说明](../agent_skills/engine_context/ue5_api.md)。`ok` 仅表示操作完成；CLI 试玩结论看 `playtest_result`，Client 看 `data.verdict`。`dry_run` 不能代替实际运行。单独在仓库外重建并启动游戏，验证其不依赖本仓库。
+Confirm the installed engine version and project path before verifying import, build, launch, and [playtest](../agent_skills/engine_context/playtest.md). Before packaged UE5 playtesting, explicitly enable the recording plugin as described in [UE5 Reference](../agent_skills/engine_context/ue5_api.md). `ok` only indicates operation completion; check `data.verdict` for the unified CLI, Clients and MCP. The pipeline recording command also exposes `playtest_result` at the top level. `dry_run` does not substitute for a real run. Rebuild and launch the game standalone outside this repository to verify zero dependency on this repo.

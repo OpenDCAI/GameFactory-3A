@@ -2,7 +2,6 @@
 
 from pathlib import Path
 
-from ..common import shared
 from ..common.assets import import_ordered
 from ..common.client import _Client, asset_limit, checked_bind_args, listing, probe_version, timed_keys
 from ..common.playtest import input_plan, plan_verdict
@@ -156,7 +155,9 @@ class BlenderClient(_Client):
     @v2_operation("playtest.run")
     def _run(self, plan, *, dry_run=False, timeout=1800, engine_options=None):
         checked_timeout(timeout)
-        options = checked_options(engine_options, "no_render", "samples", "device", "ffmpeg")
+        options = checked_options(engine_options, "no_render", "samples", "device", "ffmpeg", "blender", "spec")
+        if not isinstance(options.get("spec", {}), dict):
+            raise ValueError("spec must be an object")
         if (type(options.get("no_render", False)) is not bool or type(options.get("samples", 8)) is not int
                 or options.get("samples", 8) < 1):
             raise ValueError("no_render must be a boolean and samples a positive integer")

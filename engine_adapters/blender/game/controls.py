@@ -1,12 +1,8 @@
 """
 engine_adapters/blender/game/controls.py
 
-The input surface a human drives, and the two things that can produce it.
-
-Every generated mechanic already separates "what the player wants to do this
-tick" from "what the rules do about it" — the scripted policies in
-`engine_adapters/blender/examples/` exist to fill exactly that gap. This module
-makes that gap an explicit object, so the same rules can be fed by:
+The game reads player intent once per tick. The same rules handle input
+from any of these sources.
 
 - `KeyboardSource` — a live Blender window, keys and mouse (see `interactive.py`)
 - `ScriptedSource` — a JSON timeline of held keys, which runs headless and

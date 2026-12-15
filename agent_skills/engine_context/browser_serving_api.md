@@ -97,6 +97,10 @@ does not import the Python client.
 - `client.engines` - Lists Engine descriptors and capabilities.
 - `client.engine_status` - Reports readiness for one backend.
 
+## Built-in backend capabilities
+
+The bundled backends serve existing projects. They support session management and streaming. Import assets through an engine Client, CLI or MCP before starting a session. The asset and world endpoints below require a backend that implements their capabilities. Built-in backends return empty catalogs and do not support character configuration, world loading, preview animation, or remote input injection. Deliver input through the game canvas or iframe.
+
 ## Assets
 
 - `client.assets.upload` - Stages an uploaded file as a canonical task artifact
@@ -258,6 +262,10 @@ not an API that generated Browser Play code implements or imports.
 
 ## Bundled Backends
 
+- `create_three_js_backend` serves Vite in `dev_server` mode or a packaged `preview` / `web` build.
+- `create_godot_backend` serves a Godot Web export with its matching JS, WASM and PCK files.
+- Godot and Three.js treat external builds as read-only. Requested rebuilds and missing exports use a private output directory that is released when the session closes.
+
 - `create_ue5_example_backend` - Creates the UE5 backend, maps operations to
   `UEClient`, and exposes UE Pixel Streaming through `stream_url`.
 - `create_unity3d_example_backend` - Creates the Unity3D backend, maps
@@ -306,6 +314,8 @@ single generic media operation exposed by the Browser Serving API; gameplay
 still decides when a clip is meaningful and how it is presented.
 
 ## Launch
+
+Install `engine_adapters/browser_serving/requirements.txt` using `python -m pip install -r` with that path. The optional Admin UI also needs `gradio`.
 
 - `python -m engine_adapters.browser_serving all` - Runs Admin and Gateway.
 - `python -m engine_adapters.browser_serving gateway` - Runs the Gateway only.

@@ -1792,24 +1792,15 @@ class TestGenMotionHumanoidFixtureBpyIntegration(unittest.TestCase):
             self.assertLess(inspection["height_m"], 2.5)
 
             import_report = Path(glb_result["output_dir"]) / "blender_import.json"
-            import_lib = Path(glb_result["output_dir"]) / "blender_lib"
+            import_lib = Path(glb_result["output_dir"]) / "fixture_walk.blend"
             proc = subprocess.run(
                 [
                     str(runtime),
-                    str(
-                        _REPO_ROOT
-                        / "legacy_engine_adapters"
-                        / "blender"
-                        / "import_generated"
-                        / "import_motion.py"
-                    ),
-                    "--src",
+                    str(_REPO_ROOT / "engine_adapters/blender/assets/import_asset.py"),
+                    "--",
                     glb_result["retargeted_fbx_path"],
-                    "--dest",
                     str(import_lib),
-                    "--name",
-                    "FixtureWalk",
-                    "--report",
+                    "motion",
                     str(import_report),
                 ],
                 cwd=str(_REPO_ROOT),
@@ -1827,8 +1818,10 @@ class TestGenMotionHumanoidFixtureBpyIntegration(unittest.TestCase):
             )
             imported = json.loads(import_report.read_text(encoding="utf-8"))
             self.assertTrue(imported["ok"])
-            self.assertTrue(imported["pose_animated"])
-            self.assertEqual(imported["armature"], "FixtureWalk")
+            self.assertTrue(import_lib.is_file())
+            self.assertEqual(Path(imported["native_path"]), import_lib)
+            self.assertTrue(imported["actions"])
+            self.assertTrue(imported["objects"])
 
 
 if __name__ == "__main__":

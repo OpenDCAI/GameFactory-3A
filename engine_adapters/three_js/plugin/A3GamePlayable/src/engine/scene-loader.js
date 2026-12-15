@@ -1,12 +1,4 @@
-/**
- * Builds a three.js scene from the adapter's published world scene
- * graph (`/assets/worlds/<world_id>.json`).
- *
- * The scene graph schema is owned by
- * `legacy_engine_adapters/three_js/world/_internal/specs.py`. This loader is
- * the only supported consumer; generated gameplay should call it instead
- * of hand-building environments.
- */
+/** Load the optional runtime world graph from /assets/worlds/<world_id>.json. */
 
 import * as THREE from 'three';
 import { createTilingTexture, createWaterSurface } from './visual-kit.js';

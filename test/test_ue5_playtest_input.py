@@ -1,126 +1,37 @@
-"""Regression tests for the UE5 Windows playtest input phases."""
-from __future__ import annotations
+"""UE5 records inputs at the engine level, independent of OS keyboard APIs."""
 
-import ctypes
 import unittest
-from types import SimpleNamespace
-from unittest import mock
 
-from legacy_engine_adapters.ue5.playtest import client as playtest
-
-
-class _KEYBDINPUT(ctypes.Structure):
-    _fields_ = [
-        ("wVk", ctypes.c_ushort),
-        ("wScan", ctypes.c_ushort),
-        ("dwFlags", ctypes.c_ulong),
-        ("time", ctypes.c_ulong),
-        ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong)),
-    ]
+from engine_adapters.common.playtest import input_plan
+from engine_adapters.ue5.playtest.client import _expected_events, _plan
 
 
-class _INPUT(ctypes.Structure):
-    """The Win32 INPUT layout used by the SendInput call under test."""
+class UE5PlaytestInputTests(unittest.TestCase):
+    def plan(self, steps, bindings=None, fps=20):
+        request = input_plan({"setup": {"action_bindings": bindings or {}}, "steps": steps})
+        return _plan(request["scenario"], 1, fps)
 
-    _fields_ = [
-        ("type", ctypes.c_ulong),
-        ("ki", _KEYBDINPUT),
-        ("padding", ctypes.c_byte * 8),
-    ]
+    def test_short_tap_gets_distinct_press_and_release_frames(self):
+        actions, frames = self.plan([{"action": "jump", "duration_ms": 1}], {"jump": "SpaceBar"})
+        self.assertEqual(frames, 20)
+        self.assertEqual(actions, [{"kind": "key", "key": "SpaceBar", "start": 0, "release": 1}])
+        self.assertEqual(_expected_events(actions), 2)
 
+    def test_held_key_wait_and_second_press(self):
+        actions, _ = self.plan([{"action": "move", "key": "W", "duration_ms": 200},
+                                {"action": "wait", "duration_ms": 100},
+                                {"action": "move", "key": "W", "duration_ms": 200}])
+        self.assertEqual([(a["start"], a["release"]) for a in actions], [(0, 3), (4, 5), (6, 9)])
+        self.assertEqual(_expected_events(actions), 4)
 
-class UE5WindowsPlaytestInputTests(unittest.TestCase):
-    """Keep the Windows phase contract independent of a running UE project."""
-
-    process_id = 1234
-    window_handle = 5678
-    attack_vk = 0x4A
-    keyup_flag = 0x0002
-
-    def make_user32(self) -> mock.Mock:
-        user32 = mock.Mock()
-        user32.EnumWindows.side_effect = (
-            lambda callback, lparam: callback(self.window_handle, lparam)
-        )
-        user32.GetWindowThreadProcessId.side_effect = self.set_process_id
-        user32.IsWindowVisible.return_value = True
-        return user32
-
-    def set_process_id(self, _hwnd: int, owner: object) -> None:
-        owner._obj.value = self.process_id
-
-    def windows_api(self, user32: mock.Mock):
-        def winfunctype(*_args):
-            def identity(callback):
-                return callback
-
-            return identity
-
-        return mock.patch.multiple(
-            playtest.ctypes,
-            windll=SimpleNamespace(user32=user32),
-            WINFUNCTYPE=winfunctype,
-            create=True,
-        )
-
-    def call_windows_phase(self, phase: str):
-        user32 = self.make_user32()
-        sent_edges: list[tuple[int, int]] = []
-
-        def send_input(_count: int, item_pointer: object, _size: int):
-            item = ctypes.cast(item_pointer, ctypes.POINTER(_INPUT)).contents
-            sent_edges.append((item.ki.wVk, item.ki.dwFlags))
-            return 1
-
-        user32.SendInput.side_effect = send_input
-
-        with (
-            self.windows_api(user32),
-            # Foreground-window behavior is outside this phase regression.
-            mock.patch.object(
-                playtest,
-                "_windows_foreground_window",
-                return_value=True,
-                create=True,
-            ),
-            mock.patch.object(playtest.time, "sleep") as sleep,
-        ):
-            result = playtest._windows_key_event(
-                self.process_id, "j", phase
-            )
-        return result, sent_edges, sleep
-
-    def test_attack_tap_reaches_windows_as_key_down_then_key_up(self):
-        events = playtest.UE5PlaytestClient._timeline(
-            [{"action": "attack", "duration_ms": 200}]
-        )
-        self.assertEqual(events, [(0, "tap", "j")])
-        result, sent_edges, sleep = self.call_windows_phase(events[0][1])
-
-        self.assertEqual(result, (True, ""))
-        self.assertEqual(
-            sent_edges,
-            [(self.attack_vk, 0), (self.attack_vk, self.keyup_flag)],
-        )
-        sleep.assert_called_once_with(playtest._TAP_HOLD_SECONDS)
-
-    def test_windows_down_and_up_remain_single_edges(self):
-        for phase, expected_down in (("down", True), ("up", False)):
+    def test_pointer_down_up_are_single_edges(self):
+        for phase in ("mouse_down", "mouse_up", "mouse_move"):
             with self.subTest(phase=phase):
-                result, sent_edges, sleep = self.call_windows_phase(phase)
+                actions, _ = self.plan([{"action": phase, "x": 0.5, "y": 0.5}])
+                self.assertEqual(_expected_events(actions), 1)
 
-                self.assertEqual(result, (True, ""))
-                self.assertEqual(
-                    sent_edges,
-                    [
-                        (
-                            self.attack_vk,
-                            0 if expected_down else self.keyup_flag,
-                        ),
-                    ],
-                )
-                sleep.assert_not_called()
-
-
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    def test_missing_binding_and_overflow_are_rejected(self):
+        with self.assertRaises(ValueError):
+            self.plan([{"action": "jump"}])
+        with self.assertRaises(ValueError):
+            self.plan([{"action": "jump", "key": "SpaceBar", "duration_ms": 600}] * 2)

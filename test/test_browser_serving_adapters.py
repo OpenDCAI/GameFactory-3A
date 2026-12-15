@@ -117,6 +117,74 @@ class BrowserServingAdaptersTests(unittest.TestCase):
         stopped = backend.stop_session(created["session_id"])
         self.assertTrue(stopped["ok"])
 
+    def test_godot_rebuild_preserves_external_files_on_success_and_failure(self):
+        project = self.root / "project"
+        project.mkdir()
+        (project / "project.godot").write_text("config_version=5\n")
+        source = self.root / "shared"
+        source.mkdir()
+        html = source / "index.html"
+        html.write_text("previous version")
+        keep = source / "keep.txt"
+        keep.write_text("important")
+        backend = create_godot_backend(self._config(godot_project=project))
+        self.addCleanup(backend.close)
+
+        def export(*args, output, **kwargs):
+            destination = Path(output)
+            self.assertNotEqual(destination.parent, source)
+            for suffix in (".js", ".pck", ".wasm", ".html"):
+                destination.with_suffix(suffix).write_text("new export")
+            return {"ok": True}
+
+        module = "engine_adapters.browser_serving.backends.godot_example.godot_build_game"
+        with mock.patch(module, return_value={"ok": False, "error": "failed"}) as failed:
+            result = backend.create_session({"build_path": str(html)})
+            self.assertFalse(result["ok"])
+            self.assertFalse(Path(failed.call_args.kwargs["output"]).parent.exists())
+            self.assertEqual(html.read_text(), "previous version")
+            self.assertEqual(keep.read_text(), "important")
+
+        for suffix in (".js", ".pck", ".wasm"):
+            html.with_suffix(suffix).write_text("original")
+        with mock.patch(module, side_effect=export):
+            result = backend.create_session({"build_path": str(source), "rebuild": True})
+            self.assertTrue(result["ok"], result)
+            with urllib.request.urlopen(result["stream_url"], timeout=5) as response:
+                self.assertEqual(response.read(), b"new export")
+            backend.stop_session(result["session_id"])
+            self.assertFalse(Path(result["build_path"]).exists())
+        self.assertEqual(keep.read_text(), "important")
+        self.assertEqual(html.read_text(), "previous version")
+
+    def test_three_preview_serves_new_package_without_overwriting_dist(self):
+        project = self.root / "project"
+        project.mkdir()
+        (project / "package.json").write_text("{}")
+        backend = create_three_js_backend(self._config(three_project=project))
+        self.addCleanup(backend.close)
+        old = project / "dist/index.html"
+
+        def package(client, *, out):
+            directory = Path(out)
+            directory.mkdir()
+            (directory / "index.html").write_text("fresh")
+            return {"ok": True, "data": {"build_path": str(directory)}}
+
+        with mock.patch("engine_adapters.three_js.ThreeClient._package", package):
+            for mode in ("preview", "web"):
+                with self.subTest(mode=mode):
+                    result = backend.create_session({"mode": mode, "rebuild": old.exists()})
+                    self.assertTrue(result["ok"], result)
+                    with urllib.request.urlopen(result["stream_url"], timeout=5) as response:
+                        self.assertEqual(response.read(), b"fresh")
+                    backend.stop_session(result["session_id"])
+                    self.assertFalse(Path(result["build_path"]).exists())
+                    if not old.exists():
+                        old.parent.mkdir()
+                        old.write_text("previous")
+        self.assertEqual(old.read_text(), "previous")
+
     def test_unity_webgl_serves_real_http_with_wasm_and_gzip_headers(self) -> None:
         webgl_dir = self.root / "unity-webgl"
         (webgl_dir / "Build").mkdir(parents=True)
@@ -185,6 +253,8 @@ class BrowserServingAdaptersTests(unittest.TestCase):
 
         app = create_app(config=self._config())
         client = TestClient(app)
+        client.__enter__()
+        self.addCleanup(client.__exit__, None, None, None)
 
         health = client.get("/api/health")
         self.assertEqual(200, health.status_code)

@@ -1,45 +1,45 @@
-# Three.js 原生接口与可选 Adapter Client
+# Three.js Native APIs and Optional Adapter Client
 
-## 版本
+## Versions
 
-查项目安装版本：`npm ls three`；运行时 `THREE.REVISION`。仓库脚手架声明 `three@^0.170.0`，实际安装由 lockfile 决定。核心包与 addon loader 要使用同一版本。
+Check the installed version with `npm ls three` and at runtime via `THREE.REVISION`. The repository template declares `three@^0.170.0`; the exact version is determined by the lockfile. Core `three` and addon loaders must use the same version.
 
-- r152 起颜色纹理使用 `texture.colorSpace = THREE.SRGBColorSpace`；旧项目可能使用已移除的 `texture.encoding` / `THREE.sRGBEncoding`。
-- GLTF 用 `GLTFLoader`（`three/addons/loaders/GLTFLoader.js`）；Draco 压缩 GLTF 还需 `DRACOLoader`。
-- `public/` 是 Vite 静态文件目录，浏览器 URL 不包含 `public`；部署到子路径时尊重 Vite `base`。
-- Node 要求由安装的 Vite 主版本决定，查 `node_modules/vite/package.json` 的 `engines.node`，不要套用模板声明以外的版本假设。
+- Starting in r152, color textures use `texture.colorSpace = THREE.SRGBColorSpace`; older projects may reference the removed `texture.encoding` / `THREE.sRGBEncoding`.
+- Load glTF/GLB assets with `GLTFLoader` (`three/addons/loaders/GLTFLoader.js`); Draco-compressed glTF also requires `DRACOLoader`.
+- `public/` is Vite's static assets directory—browser URLs omit `public`; respect Vite's `base` setting when deploying to a subpath.
+- Node.js requirements are determined by the installed Vite major version—check `engines.node` in `node_modules/vite/package.json` rather than assuming a fixed version.
 
-## 引擎原生函数与命令
+## Native Engine Functions and Commands
 
-| 功能 | 原生入口 / API | 使用要点 |
+| Capability | Native Entry Point / API | Notes |
 |---|---|---|
-| 创建工程 | `npm create vite@<version> <dir>`；`npm install three` | 选用并固定脚手架和依赖版本 |
-| 环境/版本 | `npm ls three vite`；`package.json` / lockfile；`THREE.REVISION` | 区分声明范围和实际安装版本 |
-| 工程检查 | `npm run build`；项目 ESLint/TypeScript 命令 | package scripts 由项目配置 |
-| 导入资源 | 复制到 `public/assets/`；`GLTFLoader.loadAsync(url)` | 文件复制和运行时解析是两步；URL 是 Web 路径 |
-| 资产检索 | `import.meta.glob('/src/assets/**')`；public 资源用 manifest | Vite/浏览器不会自动枚举 public 目录 |
-| 编译/测试 | `npm run build`；项目声明的 `npm test` | 测试命令由项目配置 |
-| 打包/发布 | `vite build`；`vite preview` | 静态 Web 产物；部署位置和 base path 由配置决定 |
-| 启动 | `npm run dev`；`npm run preview` | Node 服务进程提供网页；生产可部署静态文件 |
-| 状态/停止 | Node server stdout；OS 进程查询/终止 | 服务生命周期由启动进程的工具管理 |
-| 试玩/输入 | Playwright / 浏览器测试 runner；浏览器键盘和指针事件 | 浏览器合成事件与 OS 物理输入不同；状态断言需游戏提供观测点 |
-| 日志 | 浏览器 console；Node server stdout/stderr | 测试报告由项目测试工具生成 |
-| Three.js 运行时 | `scene.add()`；`texture.colorSpace`；`AnimationMixer` | r152 起颜色纹理从 `encoding` 迁至 `colorSpace`；动画片段来自 `gltf.animations` |
+| Create project | `npm create vite@<version> <dir>`; `npm install three` | Choose and pin scaffold and dependency versions |
+| Environment / Version | `npm ls three vite`; `package.json` / lockfile; `THREE.REVISION` | Distinguish declared ranges from installed versions |
+| Project check | `npm run build`; project ESLint/TypeScript commands | Package scripts are configured per project |
+| Import assets | Copy to `public/assets/`; `GLTFLoader.loadAsync(url)` | File placement and runtime loading are two steps; URLs are web paths |
+| Asset lookup | `import.meta.glob('/src/assets/**')`; manifest for `public/` assets | Vite/browsers do not auto-enumerate `public/` directories |
+| Compile / Test | `npm run build`; project-defined `npm test` | Test commands are configured per project |
+| Package / Publish | `vite build`; `vite preview` | Static web bundle; deployment target and `base` path come from config |
+| Launch | `npm run dev`; `npm run preview` | Node server serves the app; production hosts static files |
+| Status / Stop | Node server stdout; OS process query/termination | Server lifecycle is managed by the launcher tool |
+| Playtest / Input | Playwright / browser test runner; browser keyboard & pointer events | Browser synthetic events differ from OS physical input; expose a game state hook for assertions |
+| Logs | Browser console; Node server stdout/stderr | Test reports are produced by the project's test runner |
+| Three.js Runtime | `scene.add()`; `texture.colorSpace`; `AnimationMixer` | Since r152, color textures use `colorSpace` instead of `encoding`; clips come from `gltf.animations` |
 
-常见资源入口：模型/动画 `GLTFLoader`，贴图 `TextureLoader`，音频 `AudioLoader`，字体 `FontLoader`，JSON/文本 `fetch()` 或 `FileLoader`，视频用 HTML `video` 元素和 `VideoTexture`。 Three.js 提供加载器，不负责把文件导入成 Editor 资产。
+Common asset loaders: models/animations `GLTFLoader`, textures `TextureLoader`, audio `AudioLoader`, fonts `FontLoader`, JSON/text `fetch()` or `FileLoader`, video via HTML `<video>` + `VideoTexture`. Three.js provides runtime loaders rather than an editor asset import database.
 
-官方参考：[Migration Guide](https://github.com/mrdoob/three.js/wiki/Migration-Guide) · [GLTFLoader](https://threejs.org/docs/pages/GLTFLoader.html) · [Vite public directory](https://vite.dev/guide/assets.html#the-public-directory) · [Vite CLI](https://vite.dev/guide/cli.html)
+Official references: [Migration Guide](https://github.com/mrdoob/three.js/wiki/Migration-Guide) · [GLTFLoader](https://threejs.org/docs/pages/GLTFLoader.html) · [Vite public directory](https://vite.dev/guide/assets.html#the-public-directory) · [Vite CLI](https://vite.dev/guide/cli.html)
 
-## 可选：Python Adapter Client
+## Optional: Python Adapter Client
 
-工程外使用 `from engine_adapters.three_js import ThreeClient`。网页游戏用 Three.js 原生 JavaScript，不依赖该 Python 包。
+Use `from engine_adapters.three_js import ThreeClient` outside the project. Web games use native Three.js JavaScript/TypeScript and do not depend on this Python package.
 
-| 模块 | 方法 | 用途与主要参数 |
+| Module | Methods | Purpose and Key Parameters |
 |---|---|---|
-| `project` | `create(template="native"|"framework")`；`info(check_runtime=False)`；`validate(checks=None, fix=False)` | Vite 项目；info 分开报告声明和安装版本 |
-| `assets` | `import_assets(sources)`；`list(kind=None)` | 文件复制到静态资源目录并登记，返回 URL；不是运行时 loader |
-| `build` | `compile(run_tests=False)`；`package(out="", smoke_test=False)` | compile 走项目 Vite 检查；只支持 Web 输出 |
-| `runtime` | `launch(mode="dev_server"|"preview"|"web")`；`status(handle)`；`stop(handle)` | `web` 是 preview 别名；preview 使用 `engine_options.build_path` |
-| `playtest` | `run(plan)`；`logs(handle, level="all")` | Playwright 输入与录制；断言基于游戏提供的状态入口 |
+| `project` | `create(template="native"|"framework")`; `info(check_runtime=False)`; `validate(checks=None, fix=False)` | Vite project; `info` reports declared and installed versions separately |
+| `assets` | `import_assets(sources)`; `bind(...)`; `list(kind=None)` | Copies files into the static assets directory, registers them, and returns URLs (not a runtime loader) |
+| `build` | `compile(run_tests=False)`; `package(out="", smoke_test=False)` | `compile` runs Vite build checks; web output only |
+| `runtime` | `launch(mode="dev_server"|"preview"|"web")`; `status(handle)`; `stop(handle)` | `web` aliases `preview`; `preview` uses `engine_options.build_path` |
+| `playtest` | `run(plan)`; `logs(handle, level="all")` | Playwright input and recording; assertions read the game's state hook |
 
-调用形态：`with ThreeClient("/abs/Game") as c:`。新工程声明 Playwright 开发依赖；[自动试玩](playtest.md) 前还需可用的 Chromium，已有工程自行检查依赖。
+Usage pattern: `with ThreeClient("/abs/Game") as c:`. New projects declare Playwright as a dev dependency; [automated playtesting](playtest.md) also requires an available Chromium binary. For existing projects, verify dependencies directly.

@@ -7,6 +7,7 @@ import logging
 import os
 import urllib.error
 import urllib.request
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -239,7 +240,21 @@ def create_app(
             resolved_config,
         )
 
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        try:
+            yield
+        finally:
+            for backend in service.registry.list():
+                close = getattr(backend, "close", None)
+                if callable(close):
+                    try:
+                        close()
+                    except Exception:
+                        logging.exception("Failed to close browser backend %s", backend)
+
     app = FastAPI(
+        lifespan=lifespan,
         title="3AGameFactory Browser Serving",
         version="1.0.0",
     )
@@ -458,16 +473,6 @@ def create_app(
                 "options": merged_options,
             },
         )
-
-    @app.on_event("shutdown")
-    def _shutdown_backends() -> None:
-        for backend in service.registry.list():
-            close = getattr(backend, "close", None)
-            if callable(close):
-                try:
-                    close()
-                except Exception:
-                    pass
 
     @app.get("/api/sessions")
     def list_sessions(engine: str = "ue5") -> dict[str, Any]:

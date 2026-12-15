@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import shutil
+import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -181,84 +183,83 @@ class GodotBackend(DirectPlayBackend):
                 payload=session.to_dict(),
             )
 
-        build_info: dict[str, Any] = {}
-        needs_export = rebuild or not _is_valid_godot_web_entry(target_entry)
-        if not needs_export and explicit_entry is None:
-            needs_export = _web_build_is_stale(project, target_entry)
+        with ExitStack() as resources:
+            build_info: dict[str, Any] = {}
+            needs_export = rebuild or not _is_valid_godot_web_entry(target_entry)
+            if not needs_export and explicit_entry is None:
+                needs_export = _web_build_is_stale(project, target_entry)
 
-        if needs_export:
-            export_dir = target_entry.parent
-            if export_dir.exists():
-                shutil.rmtree(export_dir)
-            export_dir.mkdir(parents=True, exist_ok=True)
-            built = godot_build_game(
-                str(project),
-                mode=export_mode,
-                preset=preset,
-                output=str(target_entry),
-                timeout=300,
+            if needs_export:
+                # External entries and previous exports are read-only, even when incomplete.
+                staging = resources.enter_context(tempfile.TemporaryDirectory(prefix="godot-web-"))
+                target_entry = Path(staging) / "index.html"
+                built = godot_build_game(
+                    str(project),
+                    mode=export_mode,
+                    preset=preset,
+                    output=str(target_entry),
+                    timeout=300,
+                )
+                build_info = dict(built)
+                if not built.get("ok"):
+                    return serving_result(
+                        "sessions.create",
+                        engine=self.engine_id,
+                        ok=False,
+                        payload={"build": build_info},
+                        errors=[
+                            str(
+                                built.get("error")
+                                or f"Godot Web export failed (preset={preset!r})"
+                            )
+                        ],
+                    )
+
+            if not _is_valid_godot_web_entry(target_entry):
+                raise FileNotFoundError(
+                    f"Godot Web export missing .html/.js/.wasm/.pck at {target_entry}"
+                )
+
+            client = resources.enter_context(GodotClient(str(project)))
+            started = client.runtime.launch(
+                mode="web",
+                timeout=wait_seconds,
+                engine_options={"build_path": str(target_entry), "port": http_port},
             )
-            build_info = dict(built)
-            if not built.get("ok"):
+            data = dict(started.get("data") or started)
+            if not started.get("ok") or data.get("status") not in {"ready", "running"}:
                 return serving_result(
                     "sessions.create",
                     engine=self.engine_id,
                     ok=False,
-                    payload={"build": build_info},
-                    errors=[
-                        str(
-                            built.get("error")
-                            or f"Godot Web export failed (preset={preset!r})"
-                        )
-                    ],
+                    payload={"runtime": started, "build": build_info},
+                    errors=[str(started.get("error") or "Godot Web HTTP server failed to start")],
                 )
 
-        if not _is_valid_godot_web_entry(target_entry):
-            raise FileNotFoundError(
-                f"Godot Web export missing .html/.js/.wasm/.pck at {target_entry}"
+            handle = str(data.get("handle") or data.get("instance_id") or "")
+            stream_url = str(
+                data.get("url")
+                or f"http://localhost:{http_port}/{target_entry.name}"
             )
+            if self.config.pixel_host not in {"127.0.0.1", "localhost"}:
+                stream_url = f"http://{self.config.pixel_host}:{http_port}/{target_entry.name}"
 
-        client = GodotClient(str(project))
-        started = client.runtime.launch(
-            mode="web",
-            timeout=wait_seconds,
-            engine_options={"build_path": str(target_entry), "port": http_port},
-        )
-        data = dict(started.get("data") or started)
-        if not started.get("ok") or data.get("status") not in {"ready", "running"}:
-            client.close()
-            return serving_result(
-                "sessions.create",
+            session = DirectPlaySession(
+                session_id=session_id,
                 engine=self.engine_id,
-                ok=False,
-                payload={"runtime": started, "build": build_info},
-                errors=[str(started.get("error") or "Godot Web HTTP server failed to start")],
+                slot=slot,
+                project_path=str(project),
+                mode="web",
+                http_port=http_port,
+                stream_url=stream_url,
+                streaming_transport=self.streaming_transport,
+                state=str(data.get("status") or "ready"),
+                build_path=str(target_entry),
+                log_path=str(data.get("log") or ""),
+                pid=int(data["pid"]) if data.get("pid") else None,
+                details={"handle": handle, "preset": preset, "build": build_info},
+                cleanup_callbacks=[resources.pop_all().close],
             )
-
-        handle = str(data.get("handle") or data.get("instance_id") or "")
-        stream_url = str(
-            data.get("url")
-            or f"http://localhost:{http_port}/{target_entry.name}"
-        )
-        if self.config.pixel_host not in {"127.0.0.1", "localhost"}:
-            stream_url = f"http://{self.config.pixel_host}:{http_port}/{target_entry.name}"
-
-        session = DirectPlaySession(
-            session_id=session_id,
-            engine=self.engine_id,
-            slot=slot,
-            project_path=str(project),
-            mode="web",
-            http_port=http_port,
-            stream_url=stream_url,
-            streaming_transport=self.streaming_transport,
-            state=str(data.get("status") or "ready"),
-            build_path=str(target_entry),
-            log_path=str(data.get("log") or ""),
-            pid=int(data["pid"]) if data.get("pid") else None,
-            details={"handle": handle, "preset": preset, "build": build_info},
-            cleanup_callbacks=[client.close],
-        )
         self._register_session(session)
         return serving_result(
             "sessions.create",

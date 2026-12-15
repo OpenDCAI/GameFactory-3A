@@ -1,0 +1,4 @@
+# Gateway only. The optional admin frontend also needs Gradio.
+fastapi
+python-multipart
+uvicorn

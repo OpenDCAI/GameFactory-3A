@@ -1,6 +1,6 @@
 #!/bin/bash
 # scripts/engine_install/blender/install.sh
-# Sudo-free Blender for legacy_engine_adapters/blender/ — the importers, the preview
+# Sudo-free Blender for engine_adapters/blender/ — the importers, the preview
 # renderer, and the game/mechanic pipeline.
 #
 # A portable Blender tarball plus a conda prefix holding the X11/GL shared
@@ -85,6 +85,7 @@ cat > "$ENV_SCRIPT" <<EOF
 #   "\$BLENDER" --background --factory-startup --python script.py -- --arg
 export BLENDER_HOME="$BLENDER_HOME"
 export BLENDER="\$BLENDER_HOME/blender"
+export A3GAME_BLENDER="\$BLENDER"
 export AAAGF_BLENDER="\$BLENDER"
 # The portable build links against X11/GL libraries this host lacks; they come
 # from a conda prefix rather than being installed system-wide.
@@ -116,16 +117,10 @@ Check the GPU backends actually available (listed is not the same as usable):
 import bpy; p = bpy.context.preferences.addons['cycles'].preferences; \\
 print([d.name for d in p.get_devices_for_type('CUDA')])"
 
-Run a mechanic end to end without rendering (needs
-legacy_engine_adapters/blender/examples/):
+From the repository root, check a native project without rendering:
 
-  "\$BLENDER" -b --factory-startup \\
-      --python legacy_engine_adapters/blender/examples/FPSExample/game.py -- \\
-      --out-dir /tmp/aaagf_check --no-render
-
-Assets are optional: with no BLENDER_ASSET_ROOT a run logs one
-"[assets] no model at ..." per reference, falls back to primitives, and reports
-byte-identical gameplay. Grey boxes are not a broken install.
+  python -m engine_adapters.cli blender create-project --project /tmp/aaagf_check
+  python -m pipeline.code_gen.playtest.run --engine blender --project /tmp/aaagf_check --no-render
 
 Why each variable exists, and what each failure looks like:
 scripts/engine_install/blender/README.md

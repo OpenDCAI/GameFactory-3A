@@ -1,13 +1,13 @@
-# 精简引擎参考
+# Simplified Engine Reference
 
-本目录供按需读取。每份引擎页分为两部分，分别独立查阅：
+Read files in this directory on demand. Each engine page is split into two independent sections:
 
-1. **引擎原生接口**：按创建、导入、构建、运行和测试列函数、版本差异与限制。生成的游戏使用原生代码，不导入 GameFactory Adapter。
-2. **可选 Adapter Client 参考**：列出 Client 的工程外调用方法，供自动化时查阅；不是游戏运行时依赖，也不是原生接口的替代品。
+1. **Native Engine APIs**: Functions, version differences, and constraints organized by project creation, asset import, build, run, and testing. Generated games use native engine code and do not import GameFactory adapters.
+2. **Optional Adapter Client Reference**: Out-of-project Client methods for automation; not a game runtime dependency and not a replacement for native APIs.
 
-先读 `engine_overview.md`，再只读目标引擎页。Client 是 Adapter 的 Python 接口；MCP Server 是调用这类工程外操作的另一入口。当前实现见仓库根目录 `engine_adapters/`。
+Read `engine_overview.md` first, then read only the target engine page. Clients are the Python interface to the adapters; the MCP Server is another entry point for these out-of-project operations. See `engine_adapters/` at the repository root for the current implementation.
 
-| 引擎 | 参考页 | Adapter Client |
+| Engine | Reference Page | Adapter Client |
 |---|---|---|
 | Unity | [unity3d_api.md](unity3d_api.md) | `UnityClient` |
 | Unreal Engine | [ue5_api.md](ue5_api.md) | `UEClient` |
@@ -15,4 +15,4 @@
 | Three.js | [three_js_api.md](three_js_api.md) | `ThreeClient` |
 | Blender | [blender_api.md](blender_api.md) | `BlenderClient` |
 
-版本号标有“验证基线”表示本仓库有对应实测；“参考”表示需在目标版本复核。资产导入可选交给 Client；原生方式通常需要先把源文件放进项目，再调用引擎自己的导入机制。
+A version marked "verified baseline" has been tested in this repository; "reference" indicates it should be re-verified on the target version. Asset import can optionally be delegated to a Client; the native approach typically places source files into the project first and invokes the engine's own import mechanism.

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import shutil
+import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -39,7 +41,7 @@ class ThreeJSBackend(DirectPlayBackend):
                 "node": node_bin,
                 "default_project_path": str(default_proj) if default_proj else "",
                 "project_ready": project_ready,
-                "supported_modes": ["dev_server", "preview"],
+                "supported_modes": ["dev_server", "preview", "web"],
                 "active_sessions": len(self._sessions),
             },
         )
@@ -94,68 +96,72 @@ class ThreeJSBackend(DirectPlayBackend):
                 payload=session.to_dict(),
             )
 
-        client = ThreeClient(str(project))
-        build_info: dict[str, Any] = {}
-        resolved_build_path = build_path
-        if mode in {"preview", "web"}:
-            dist = (project / build_path).resolve() if build_path else project / "dist"
-            if dist.is_file() and dist.name == "index.html":
-                dist = dist.parent
-            if rebuild or not (dist / "index.html").is_file():
-                built = client.build.compile()
-                build_info = dict(built)
-                if not built.get("ok"):
-                    client.close()
-                    return serving_result(
-                        "sessions.create",
-                        engine=self.engine_id,
-                        ok=False,
-                        payload={"build": build_info},
-                        errors=[str(built.get("error") or "Three.js build failed")],
-                    )
-            resolved_build_path = str(dist)
+        with ExitStack() as resources:
+            client = ThreeClient(str(project))
+            build_info: dict[str, Any] = {}
+            resolved_build_path = build_path
+            if mode in {"preview", "web"}:
+                dist = (project / build_path).resolve() if build_path else project / "dist"
+                if dist.is_file() and dist.name == "index.html":
+                    dist = dist.parent
+                if rebuild or not (dist / "index.html").is_file():
+                    # Check builds are isolated. Package into a fresh session-owned directory.
+                    staging = resources.enter_context(tempfile.TemporaryDirectory(prefix="three-web-"))
+                    built = client.build.package(out=str(Path(staging) / "dist"))
+                    build_info = dict(built)
+                    if not built.get("ok"):
+                        client.close()
+                        return serving_result(
+                            "sessions.create",
+                            engine=self.engine_id,
+                            ok=False,
+                            payload={"build": build_info},
+                            errors=[str(built.get("error") or "Three.js build failed")],
+                        )
+                    dist = Path(built["data"]["build_path"])
+                resolved_build_path = str(dist)
 
-        engine_options: dict[str, Any] = {"port": http_port}
-        if mode in {"preview", "web"}:
-            engine_options["build_path"] = resolved_build_path or "dist"
+            engine_options: dict[str, Any] = {"port": http_port}
+            if mode in {"preview", "web"}:
+                engine_options["build_path"] = resolved_build_path or "dist"
 
-        started = client.runtime.launch(
-            mode=mode,
-            timeout=wait_seconds,
-            engine_options=engine_options,
-        )
-        data = dict(started.get("data") or started)
-        if not started.get("ok"):
-            client.close()
-            return serving_result(
-                "sessions.create",
-                engine=self.engine_id,
-                ok=False,
-                payload={"runtime": started},
-                errors=[str(started.get("error") or "Three.js server failed to start")],
+            resources.callback(client.close)
+            started = client.runtime.launch(
+                mode=mode,
+                timeout=wait_seconds,
+                engine_options=engine_options,
             )
+            data = dict(started.get("data") or started)
+            if not started.get("ok"):
+                return serving_result(
+                    "sessions.create",
+                    engine=self.engine_id,
+                    ok=False,
+                    payload={"runtime": started},
+                    errors=[str(started.get("error") or "Three.js server failed to start")],
+                )
 
-        handle = str(data.get("handle") or data.get("instance_id") or "")
-        stream_url = str(data.get("url") or f"http://127.0.0.1:{http_port}/")
-        if self.config.pixel_host not in {"127.0.0.1", "localhost"}:
-            stream_url = f"http://{self.config.pixel_host}:{http_port}/"
+            handle = str(data.get("handle") or data.get("instance_id") or "")
+            stream_url = str(data.get("url") or f"http://127.0.0.1:{http_port}/")
+            if self.config.pixel_host not in {"127.0.0.1", "localhost"}:
+                stream_url = f"http://{self.config.pixel_host}:{http_port}/"
 
-        session = DirectPlaySession(
-            session_id=session_id,
-            engine=self.engine_id,
-            slot=slot,
-            project_path=str(project),
-            mode=mode,
-            http_port=http_port,
-            stream_url=stream_url,
-            streaming_transport=self.streaming_transport,
-            state="ready" if data.get("http_ready") else "running",
-            build_path=resolved_build_path,
-            log_path=str(data.get("log") or ""),
-            pid=int(data["pid"]) if data.get("pid") else None,
-            details={"handle": handle, "build": build_info},
-            cleanup_callbacks=[client.close],
-        )
+            session = DirectPlaySession(
+                session_id=session_id,
+                engine=self.engine_id,
+                slot=slot,
+                project_path=str(project),
+                mode=mode,
+                http_port=http_port,
+                stream_url=stream_url,
+                streaming_transport=self.streaming_transport,
+                state="ready" if data.get("http_ready") else "running",
+                build_path=resolved_build_path,
+                log_path=str(data.get("log") or ""),
+                pid=int(data["pid"]) if data.get("pid") else None,
+                details={"handle": handle, "build": build_info},
+                cleanup_callbacks=[resources.pop_all().close],
+            )
         self._register_session(session)
         return serving_result(
             "sessions.create",

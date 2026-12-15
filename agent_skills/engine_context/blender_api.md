@@ -1,45 +1,45 @@
-# Blender 原生接口与可选 Adapter Client
+# Blender Native APIs and Optional Adapter Client
 
-## 版本
+## Versions
 
-查 `blender --version` 或 `bpy.app.version`。仓库验证基线：**4.5.3**。
+Check `blender --version` or `bpy.app.version`. Repository verified baseline: **4.5.3**.
 
-- Blender 4.x OBJ 导入为 `bpy.ops.wm.obj_import`；旧脚本可能使用旧版 importer operator。运行时检查 operator 是否注册，不要只凭大版本推断。
-- PLY 使用 `bpy.ops.wm.ply_import`（版本和构建需确认 operator 注册）。FBX/ glTF 使用相应 importer operator，资产操作需在 Blender Python 环境中执行。
-- Blender 工程通常保存为 `.blend` 文件；脚本驱动的游戏也可使用 `.py` 入口。Blender 没有通用的独立 Player 打包步骤。
-- Blender 4.4 起 Action/F-Curve 数据结构引入 layered/slotted Action；不要假设旧版 `action.fcurves` 访问方式在新旧工程间通用。
+- In Blender 4.x, OBJ import uses `bpy.ops.wm.obj_import`; older scripts may use legacy importer operators. Check operator registration at runtime rather than inferring solely from the major version.
+- PLY uses `bpy.ops.wm.ply_import` (confirm registration for the target build). FBX/glTF use their respective importer operators, and all `bpy` asset operations must execute inside Blender's Python environment.
+- Blender projects are typically saved as `.blend` files; script-driven games may also use a `.py` entry point. Blender does not have a general-purpose standalone Player packaging step.
+- Starting in Blender 4.4, Action/F-Curve data structures introduced layered/slotted Actions; do not assume legacy `action.fcurves` access works uniformly across old and new projects.
 
-## 引擎原生函数与命令
+## Native Engine Functions and Commands
 
-| 功能 | 原生入口 / API | 使用要点 |
+| Capability | Native Entry Point / API | Notes |
 |---|---|---|
-| 创建工程 | 创建项目目录；GUI 保存 `.blend`；`bpy.ops.wm.save_as_mainfile()` | 工程组织和入口脚本由项目决定 |
-| 环境/版本 | `bpy.app.version_string`、`bpy.app.version`、`bpy.data.filepath`、`bpy.context.preferences.addons` | Blender Python 与可执行文件绑定；可检查 importer operator 是否注册 |
-| 工程检查 | 打开 `.blend`；用 `bpy.data` 检查场景/对象；`python -m py_compile` 检查脚本 | 语法通过不代表 Blender API 调用成功 |
-| 导入资源 | `bpy.ops.wm.obj_import(filepath=...)`；`bpy.ops.wm.ply_import(...)`；FBX/glTF importer | 源为磁盘路径；保留 MTL/贴图；检查 `FINISHED` 和新对象 |
-| 资产检索 | `pathlib.Path.glob()` / `os.scandir()`；`bpy.data.objects/materials/actions` | 文件枚举与当前 `.blend` 数据块查询用途不同 |
-| 编译/测试 | `blender --background --python-exit-code 1 --python <script.py>`；`python -m py_compile` | Blender 脚本须在 Blender 进程执行；测试逻辑由项目提供 |
-| 打包/发布 | 保存 `.blend`；打包外部资源 | Blender 没有通用独立 Player 打包入口 |
-| 启动 | `blender <file.blend>`；`blender --python <game.py>` | GUI 与后台运行环境不同；后台无 View3D 区域上下文 |
-| 状态/停止 | OS 进程查询/终止；脚本可用 `bpy.ops.wm.quit_blender()` 退出自身 | 进程生命周期由启动它的工具管理 |
-| 试玩/输入 | Blender `bpy`、定时器和渲染；项目自写确定性模拟 | 测试驱动、输入及断言逻辑由项目提供 |
-| 日志 | Blender stdout/stderr、System Console；Python `logging` | 运行日志输出位置由启动方式决定 |
-| 动画 | `keyframe_insert()`；Action slot/channelbag API | Blender 4.4+ layered Action 与旧 Action 曲线访问有差异 |
+| Create project | Create project directory; save `.blend` via GUI or `bpy.ops.wm.save_as_mainfile()` | Project layout and entry script are project-defined |
+| Environment / Version | `bpy.app.version_string`, `bpy.app.version`, `bpy.data.filepath`, `bpy.context.preferences.addons` | Blender Python is bundled with the executable; verify importer operator registration |
+| Project check | Open `.blend`; inspect scene/objects via `bpy.data`; `python -m py_compile` for scripts | Valid Python syntax does not guarantee runtime Blender API calls succeed |
+| Import assets | `bpy.ops.wm.obj_import(filepath=...)`; `bpy.ops.wm.ply_import(...)`; FBX/glTF importers | Disk path source; preserve MTL/textures; verify `FINISHED` and created objects |
+| Asset lookup | `pathlib.Path.glob()` / `os.scandir()`; `bpy.data.objects/materials/actions` | File enumeration and active `.blend` datablock queries serve different purposes |
+| Compile / Test | `blender --background --python-exit-code 1 --python <script.py>`; `python -m py_compile` | Blender scripts must run inside Blender; tests are project-defined |
+| Package / Publish | Save `.blend`; pack external resources | No general standalone Player packaging step |
+| Launch | `blender <file.blend>`; `blender --python <game.py>` | GUI and background environments differ; background mode lacks a View3D context |
+| Status / Stop | OS process query/termination; scripts may exit via `bpy.ops.wm.quit_blender()` | Process lifecycle is managed by the launcher tool |
+| Playtest / Input | Blender `bpy`, timers, and rendering; project-authored deterministic simulation | Test driver, input handling, and assertions are project-defined |
+| Logs | Blender stdout/stderr, System Console; Python `logging` | Log destination depends on launch mode |
+| Animation | `keyframe_insert()`; Action slot/channelbag API | Blender 4.4+ layered Actions differ from legacy Action F-Curve access |
 
-常见资产入口：OBJ/PLY/FBX/glTF 使用相应 `bpy.ops` importer；贴图用 `bpy.data.images.load()`，音频用 `bpy.data.sounds.load()`，视频用 `bpy.data.movieclips.load()`，字体用 `bpy.data.fonts.load()`。具体 operator 名称按 Blender 版本和已启用 importer 检查。
+Common asset loaders: OBJ/PLY/FBX/glTF via `bpy.ops` importers; textures via `bpy.data.images.load()`, audio via `bpy.data.sounds.load()`, video via `bpy.data.movieclips.load()`, fonts via `bpy.data.fonts.load()`. Verify exact operator names for the installed Blender version and enabled importers.
 
-官方参考：[OBJ Import 4.5](https://docs.blender.org/api/4.5/bpy.ops.wm.html#bpy.ops.wm.obj_import) · [OBJ Import 3.6](https://docs.blender.org/api/3.6/bpy.ops.import_scene.html#bpy.ops.import_scene.obj) · [Blender 4.4 Python API release notes](https://developer.blender.org/docs/release_notes/4.4/python_api/)
+Official references: [OBJ Import 4.5](https://docs.blender.org/api/4.5/bpy.ops.wm.html#bpy.ops.wm.obj_import) · [OBJ Import 3.6](https://docs.blender.org/api/3.6/bpy.ops.import_scene.html#bpy.ops.import_scene.obj) · [Blender 4.4 Python API release notes](https://developer.blender.org/docs/release_notes/4.4/python_api/)
 
-## 可选：Python Adapter Client
+## Optional: Python Adapter Client
 
-工程外使用 `from engine_adapters.blender import BlenderClient`。Blender 内部游戏逻辑仍使用 `bpy`；Adapter Client 不是 `.blend` 或 `game.py` 的运行依赖。
+Use `from engine_adapters.blender import BlenderClient` outside the project. Game logic inside Blender still uses `bpy`; the Adapter Client is not a runtime dependency of `.blend` or `game.py`.
 
-| 模块 | 方法 | 用途与主要参数 |
+| Module | Methods | Purpose and Key Parameters |
 |---|---|---|
-| `project` | `create(template="native"|"framework")`；`info(check_runtime=False)`；`validate(checks=None, fix=False)` | 创建 `game.py` 工程或检查现有工程 |
-| `assets` | `import_assets(sources)`；`list(kind=None)` | 按类别放置资产；媒体和模型验证取决于 Blender 是否可用 |
-| `build` | `compile(run_tests=False)`；`package(...)` | compile 只检查 Python 语法；package 返回 unsupported（无独立 Player 打包） |
-| `runtime` | `launch(mode="native"|"game"|"editor", map=None)`；`status(handle)`；`stop(handle)` | 运行脚本或打开 `.blend` |
-| `playtest` | `run(plan)`；`logs(handle, level="all")` | 固定步长模拟；`engine_options.no_render=True` 可无渲染运行；日志按 Client 实例读取 |
+| `project` | `create(template="native"|"framework")`; `info(check_runtime=False)`; `validate(checks=None, fix=False)` | Creates a `game.py` project or inspects an existing project |
+| `assets` | `import_assets(sources)`; `bind(...)`; `list(kind=None)` | Places assets by category; media and model verification depend on Blender availability |
+| `build` | `compile(run_tests=False)`; `package(...)` | `compile` checks Python syntax only; `package` returns unsupported (no standalone Player) |
+| `runtime` | `launch(mode="native"|"game"|"editor", map=None)`; `status(handle)`; `stop(handle)` | Runs a script or opens a `.blend` file |
+| `playtest` | `run(plan)`; `logs(handle, level="all")` | Fixed-timestep simulation; `engine_options.no_render=True` runs headless; logs are read per Client instance |
 
-调用形态：`with BlenderClient("/abs/Game") as c:`。见 [试玩计划与状态钩子](playtest.md)。
+Usage pattern: `with BlenderClient("/abs/Game") as c:`. See [Playtest Contract and State Hooks](playtest.md).
