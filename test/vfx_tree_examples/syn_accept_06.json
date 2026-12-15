@@ -1,0 +1,122 @@
+{
+ "schema_version": "4.3.0",
+ "effect_id": "syn_accept_06",
+ "description": "一道又细又长的白金色亮痕从高空斜着划向地面,像流星拖着尾巴,头部最亮、尾部渐淡。开头画面还空着,随后亮痕一段接一段沿同一条斜线往下滑,滑到地面附近就消失,接着上方又出现下一段,一直循环到结尾;亮痕很细,只占画面一小条。",
+ "parameters": [
+  {
+   "name": "camera_distance_m",
+   "level": "S3",
+   "type": "float",
+   "value": 5.0,
+   "unit": "m"
+  },
+  {
+   "name": "camera_height_m",
+   "level": "S3",
+   "type": "float",
+   "value": 1.6,
+   "unit": "m"
+  },
+  {
+   "name": "camera_target_m",
+   "level": "S3",
+   "type": "vec3",
+   "value": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "unit": "m"
+  }
+ ],
+ "elements": [
+  {
+   "id": "meteor_trail",
+   "role": "main_form",
+   "kind": "particle_strip",
+   "space": "local",
+   "phase": {
+    "trigger": "loop",
+    "envelope": {
+     "start": 0.0,
+     "appearance": 0.3,
+     "climax": 0.3,
+     "sustain": 3.0,
+     "dissipation": 0.4,
+     "curve": "ease_out",
+     "cycle": 0.0
+    }
+   },
+   "spawn": {
+    "rates": [
+     {
+      "technique": "burst",
+      "count": 1
+     }
+    ],
+    "topology": [
+     {
+      "technique": "spline_trajectory",
+      "params": {
+       "control_points": [
+        [
+         1.8,
+         3.2,
+         0.0
+        ],
+        [
+         1.0,
+         2.2,
+         0.0
+        ],
+        [
+         0.2,
+         1.2,
+         0.0
+        ],
+        [
+         -0.6,
+         0.2,
+         0.0
+        ]
+       ],
+       "width": 0.12
+      }
+     }
+    ]
+   },
+   "motion": [
+    {
+     "technique": "reveal_progress",
+     "params": {
+      "mode": "appear"
+     }
+    }
+   ],
+   "carriers": [
+    {
+     "topology": "strip",
+     "params": {},
+     "appearance": {
+      "lighting": "unlit",
+      "blend": "additive",
+      "techniques": [
+       {
+        "technique": "noise_mask",
+        "params": {
+         "texture": "bank:streak_bar{density:sparse,edge:soft,form:elongated}#27"
+        }
+       }
+      ],
+      "params": {
+       "color": "#FF9A30",
+       "color_to": "#FFF4D0",
+       "intensity": 2.4
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "relations": []
+}

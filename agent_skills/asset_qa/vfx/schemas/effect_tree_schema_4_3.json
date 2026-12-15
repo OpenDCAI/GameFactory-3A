@@ -1,0 +1,1519 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "VFXGen effect tree (AND/OR) schema 4.3 — typed parameter leaves",
+  "description": "Additive successor to 4.2. Two changes, both measured rather than designed: (1) parameter leaves become typed attributes with unit and domain -- 4.2 left value untyped, which excluded the 46.5% of engine parameters that are not float from any model output space; (2) the appearance technique vocabulary gains the 7 techniques that automatic labelling of 197 official materials found in the corpus but not in the 4.2 enum, two of which are more common than fresnel. No 4.2 slot is removed or renamed; 4.2 trees migrate by adding 'type' to each parameter leaf.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "effect_id",
+    "elements"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "4.3.0"
+    },
+    "effect_id": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "gt_reference": {
+      "description": "Ground-truth official sample this tree reconstructs, when one exists.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "official_id": {
+          "type": "string"
+        },
+        "sample": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "source_asset": {
+          "description": "Path of the .vfx this tree was extracted from, when it was mined rather than authored.",
+          "type": "string"
+        }
+      }
+    },
+    "backend_requirements": {
+      "description": "Appearance techniques are supplied by the render backend, so a tree declares what it needs. A backend that cannot supply a technique must degrade explicitly and record it in the probe.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "seed": {
+      "type": "integer"
+    },
+    "parameters": {
+      "description": "Effect-level typed attribute leaves promoted to the template boundary.",
+      "type": "array",
+      "items": {
+        "description": "Typed attribute leaf. 4.2 and earlier left value untyped and domain a free string, so the model had no way to know whether a leaf was a float, an enum with a legal value set, or a curve. Measured over the UE corpus: of 24236 rapid-iteration parameters only 53.5% are float, 28.8% are vector-family (vec2/3/4 + position + quat + matrix), and curves are not writable at all. Treating everything as float silently excludes 46.5% of the engine's exposed surface from the model's output space.",
+        "type": "object",
+        "required": [
+          "name",
+          "level",
+          "type",
+          "value"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "level": {
+            "description": "S0 structure / S1 body / S2 detail / S3 engineering.",
+            "enum": [
+              "S0",
+              "S1",
+              "S2",
+              "S3"
+            ]
+          },
+          "type": {
+            "description": "Scalar, vector, curve, or object-reference family. position is NOT the same as vec3: Niagara keeps them distinct for large-world coordinates, and conflating them breaks world-space placement.",
+            "enum": [
+              "float",
+              "int",
+              "bool",
+              "enum",
+              "vec2",
+              "vec3",
+              "vec4",
+              "position",
+              "quat",
+              "matrix",
+              "float_curve",
+              "color_curve",
+              "vector_curve",
+              "color",
+              "texture",
+              "material",
+              "mesh",
+              "data_interface"
+            ]
+          },
+          "value": {
+            "description": "Literal for scalar/vector types; control-point list for curve types; asset path for object references."
+          },
+          "unit": {
+            "description": "Physical unit. Without it a cross-template semantic like 'droplet width 12 cm' cannot be expressed, which is the layer the interface audit found missing.",
+            "enum": [
+              "cm",
+              "m",
+              "cm_per_s",
+              "m_per_s",
+              "deg",
+              "deg_per_s",
+              "s",
+              "hz",
+              "normalized",
+              "count",
+              "unitless"
+            ]
+          },
+          "domain": {
+            "description": "Legal value set. Required for enum; a range for numerics.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "step": {
+                "type": "number"
+              },
+              "scale": {
+                "enum": [
+                  "linear",
+                  "log"
+                ]
+              },
+              "values": {
+                "description": "Legal values for type=enum.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "observability": {
+            "description": "Where this value came from, so evaluation never scores a prior-filled default as if it were recovered from evidence.",
+            "enum": [
+              "observed",
+              "prior_filled",
+              "uncertain"
+            ]
+          },
+          "writable": {
+            "description": "Whether the engine adapter can currently write it. UE's binder covers float and LinearColor only, i.e. 54.6% of rapid-iteration parameters; the rest must be marked so a model is not trained to emit values that cannot land.",
+            "enum": [
+              "direct",
+              "needs_user_param_promotion",
+              "not_writable"
+            ]
+          }
+        }
+      }
+    },
+    "elements": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/definitions/element"
+      }
+    },
+    "relations": {
+      "description": "Cross-tree element dependencies. Not hierarchy edges.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "type",
+          "source",
+          "target"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "enum": [
+              "emits",
+              "triggers",
+              "spawns",
+              "conforms",
+              "samples",
+              "illuminates"
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "constraints": {
+      "description": "Binary cross-tree constraints only (feature-model practice: avoid complex boolean formulas).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "from",
+          "to"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "requires",
+              "excludes"
+            ]
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "class": {
+            "description": "capability = engine limitation, invisible in video, enforced by the decoder and excluded from the loss. semantic = a property of the effect that is visible and should be learned.",
+            "enum": [
+              "capability",
+              "semantic"
+            ]
+          }
+        }
+      }
+    },
+    "constraint_catalog": {
+      "description": "Constraints holding for every tree, independent of what any one tree declares. A pure AND/OR tree cannot be unsatisfiable; every contradiction enters through here. This is also why grammar-constrained decoding needs constraint propagation rather than a parent-determined token mask.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "from",
+          "to",
+          "class"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "requires",
+              "excludes"
+            ]
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "class": {
+            "enum": [
+              "capability",
+              "semantic"
+            ]
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "element": {
+      "type": "object",
+      "required": [
+        "id",
+        "role",
+        "phase",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "role": {
+          "description": "main_form marks the element carrying the effect's identity; the rest are supporting.",
+          "enum": [
+            "main_form",
+            "support_form",
+            "trail",
+            "detail",
+            "ambient",
+            "event_burst",
+            "light_source",
+            "environment"
+          ]
+        },
+        "phase": {
+          "$ref": "#/definitions/phase"
+        },
+        "spawn": {
+          "$ref": "#/definitions/spawn"
+        },
+        "motion": {
+          "description": "Ordered AND list; each block picks one XOR technique. May be empty.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/motionBlock"
+          }
+        },
+        "carriers": {
+          "description": "AND group with cardinality 1..N: one simulated element may drive several carriers at once.",
+          "type": "array",
+          "minItems": 0,
+          "items": {
+            "$ref": "#/definitions/carrier"
+          }
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/asset"
+          }
+        },
+        "degrade_ok": {
+          "description": "Explicit consent to build even though a declared technique is not implemented by the runtime. Without this the build fails rather than silently dropping the technique. Appearance substitutions additionally require fallback_technique.",
+          "type": "boolean"
+        },
+        "backend": {
+          "description": "Execution-mode annotations, the same kind of fact as backend_requirements: they constrain what the engine can run, not what the structure means. Lightweight/stateless emitters are 24% of the NiagaraExamples corpus and map onto this very vocabulary, so they are a backend flag rather than a separate tree branch. sim_target matters because the collision-event technique is CPU-only.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "enum": [
+                "standard",
+                "stateless"
+              ]
+            },
+            "sim_target": {
+              "enum": [
+                "cpu",
+                "gpu"
+              ]
+            },
+            "local_space": {
+              "type": "boolean"
+            }
+          }
+        },
+        "space": {
+          "description": "Simulation space. Set per system on the Initialize context in VFX Graph (VFXDataParticle.m_Space; Local=0, World=1). Measured demand: 225 systems across the 116-asset Unity corpus, i.e. every system declares it. Neither value is a safe default — the same tree reads completely differently when the effect transform moves.",
+          "enum": [
+            "local",
+            "world"
+          ]
+        },
+        "kind": {
+          "description": "Which of Unity's four documented system kinds this element is: 'A System can be a Particle System, a Particle Strip System, a Mesh, or a Spawn machine.' Supersedes the earlier data_type field, which only named the first two and so could not express the other 19 systems in the corpus. particle vs particle_strip comes from VFXDataParticle.dataType and sits upstream of the carriers, constraining which are legal rather than being derived from them. mesh is a static mesh with no particle simulation at all (8 systems); spawn_machine is a spawner driving other systems (2 systems). 4.3.1 (2026-10-12) screen 画面层:kind=screen 的元素不落地、不需要 spawn,phase.envelope 直接作为强度曲线(0→1→0);carriers[0].topology=screen,appearance.techniques 只允许 desaturate{amount 0-1} / flash{color [r,g,b], intensity 0-2} / vignette{intensity 0-1} / glow_boost{intensity 0-8} / chromatic{intensity 0-5};motion 只允许 camera_shake{amplitude_cm 0-40, frequency_hz 1-40, rotation_deg 0-10} / camera_punch{zoom 0.7-2}。多个 screen 元素按帧相加后截断;树里没有 screen 元素时画面与 4.3.0 逐像素一致。执行器:VFX_SCREEN=1。 4.3.2 (2026-10-13) screen 再加 techniques dim / tint / contrast / radial_blur / shockwave 与 motion hit_stop,见 x_schema_patch_notes。",
+          "enum": [
+            "particle",
+            "particle_strip",
+            "mesh",
+            "spawn_machine",
+            "screen"
+          ]
+        },
+        "collision": {
+          "description": "Ordered AND list of world-interaction blocks. 4.1 has a single `collision` motion technique, which cannot say what shape is collided with or whether the response is a bounce or a kill. Unity factors these into two independent settings on one block, so they are two slots here. Measured demand: 107 block instances (CollisionShape 49, CollisionDepth 7, plus behaviour and shape settings).",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/collisionBlock"
+          }
+        },
+        "anchor": {
+          "description": "Optional body-relative attachment for the element. Position stays local; mannequin is not in labels.",
+          "enum": [
+            "none",
+            "root",
+            "chest",
+            "head",
+            "hand_l",
+            "hand_r",
+            "feet",
+            "orbit_body"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "particle",
+                  "particle_strip"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "space",
+              "spawn"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "particle_strip"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "carriers": {
+                "contains": {
+                  "properties": {
+                    "topology": {
+                      "const": "strip"
+                    }
+                  },
+                  "required": [
+                    "topology"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "phase": {
+      "type": "object",
+      "required": [
+        "trigger",
+        "envelope"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "trigger": {
+          "enum": [
+            "loop",
+            "burst",
+            "event",
+            "timeline_clip"
+          ]
+        },
+        "envelope": {
+          "description": "Mandatory AND group. Seconds per stage; industry three-act skeleton with sustain split out.",
+          "type": "object",
+          "required": [
+            "appearance",
+            "climax",
+            "sustain",
+            "dissipation"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "type": "number"
+            },
+            "appearance": {
+              "type": "number"
+            },
+            "climax": {
+              "type": "number"
+            },
+            "sustain": {
+              "type": "number"
+            },
+            "dissipation": {
+              "type": "number"
+            },
+            "curve": {
+              "enum": [
+                "constant",
+                "linear_up",
+                "linear_down",
+                "ease_in",
+                "ease_out",
+                "pulse",
+                "flicker"
+              ]
+            },
+            "cycle": {
+              "description": "Loop period; 0 means play once.",
+              "type": "number"
+            }
+          }
+        }
+      }
+    },
+    "spawn": {
+      "type": "object",
+      "required": [
+        "rates",
+        "topology"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "rates": {
+          "description": "AND group with cardinality 1..N, NOT an XOR. One emitter routinely runs several spawn techniques at once: 'burst once then keep emitting' is the defining shape of the explosion family (23 of 150 spawning emitters in NiagaraExamples), and a Lightweight emitter stores spawn behaviour as an array of independently Burst-or-Rate entries. Splitting those into separate elements would invent a same-source cross-tree constraint, which the minimise-cross-tree-constraints criterion forbids.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "technique"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "technique": {
+                "enum": [
+                  "burst",
+                  "constant",
+                  "event_driven",
+                  "per_unit",
+                  "variable_rate",
+                  "periodic_burst"
+                ]
+              },
+              "count": {
+                "type": "integer"
+              },
+              "per_second": {
+                "type": "number"
+              },
+              "per_unit_distance": {
+                "type": "number"
+              },
+              "lifetime": {
+                "type": "number"
+              },
+              "at": {
+                "description": "Burst time offset from the element's local zero, in seconds.",
+                "type": "number"
+              }
+            }
+          }
+        },
+        "topology": {
+          "description": "Ordered AND list, same shape as motion. Location techniques compose rather than exclude: skinned_surface followed by shape_location means 'on the skin, then jittered inside a sphere', and the order decides which offsets which. An empty list is the degenerate no-placement case; single_placement stays in the vocabulary as the particle-count-of-one case.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "technique"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "technique": {
+                "enum": [
+                  "single_placement",
+                  "sphere",
+                  "hemisphere",
+                  "arc_circle",
+                  "ring_stack",
+                  "box",
+                  "cylinder",
+                  "torus",
+                  "mesh_surface",
+                  "skinned_surface",
+                  "point_cache_form",
+                  "spline_trajectory",
+                  "stroke_set",
+                  "bundle",
+                  "sequential",
+                  "cone",
+                  "line",
+                  "signed_distance_field",
+                  "depth_buffer"
+                ]
+              },
+              "params": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "motionBlock": {
+      "type": "object",
+      "required": [
+        "technique"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "technique": {
+          "enum": [
+            "turbulence",
+            "force",
+            "velocity_direction",
+            "orbit",
+            "gather_scatter",
+            "projectile_arc",
+            "transform_curve",
+            "vat_baked",
+            "conform_to_target",
+            "flow_along_spline",
+            "tumble",
+            "reveal_progress",
+            "collision",
+            "inherit_source_motion",
+            "camera_relative",
+            "offset_position",
+            "region_mask",
+            "drag",
+            "connect_target",
+            "tile_warp",
+            "integration",
+            "vector_field_force",
+            "camera_shake",
+            "camera_punch",
+            "hit_stop",
+            "slow_mo"
+          ]
+        },
+        "params": {
+          "type": "object"
+        }
+      }
+    },
+    "carrier": {
+      "type": "object",
+      "required": [
+        "topology",
+        "appearance"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "topology": {
+          "enum": [
+            "billboard",
+            "mesh",
+            "strip",
+            "light",
+            "decal",
+            "volume",
+            "point",
+            "component",
+            "cube",
+            "sphere",
+            "line",
+            "screen"
+          ]
+        },
+        "appearance": {
+          "description": "Three orthogonal axes, not one XOR. The 4.0 single-enum form could not express its own validated cases: the blade arc was uv_scroll PLUS dissolve, the poison blob uv_scroll PLUS fresnel, the smoke ring six_way PLUS flipbook. The old enum also conflated four independent things -- lighting model, blend mode, material operation, surface response -- so picking any one of them silently forbade the other three.",
+          "type": "object",
+          "required": [
+            "lighting"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "lighting": {
+              "description": "How light interacts with the fragment. XOR: a surface has exactly one lighting model.",
+              "enum": [
+                "unlit",
+                "lit",
+                "smoke_lit",
+                "six_way",
+                "specular_color",
+                "translucent",
+                "simple_lit",
+                "simple_lit_translucent",
+                "shader_graph",
+                "distortion",
+                "decal_surface",
+                "volumetric",
+                "subsurface"
+              ]
+            },
+            "blend": {
+              "description": "How the fragment composites. XOR. Grounded in the 141 material-bearing renderers of NiagaraExamples, whose blend modes are Masked 42, AlphaComposite 37, Additive 33, Translucent 29. 'alpha' is straight alpha blending (UE BLEND_Translucent); 'alpha_composite' is premultiplied.",
+              "enum": [
+                "additive",
+                "alpha",
+                "masked",
+                "alpha_composite",
+                "opaque"
+              ]
+            },
+            "techniques": {
+              "description": "Ordered AND list of material operations. These stack; order matters where one consumes another's output (scroll then erode is not erode then scroll). May be empty for a plain textured or flat-coloured carrier.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "technique"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "technique": {
+                    "enum": [
+                      "uv_scroll",
+                      "flipbook",
+                      "dissolve",
+                      "fresnel",
+                      "distortion",
+                      "iridescent",
+                      "wetness",
+                      "polar_sweep",
+                      "vertex_displacement",
+                      "color_ramp",
+                      "depth_fade",
+                      "temperature_ramp",
+                      "fake_volume_lighting",
+                      "channel_packed_decode",
+                      "noise_mask",
+                      "lens_flare",
+                      "flicker",
+                      "posterize",
+                      "desaturate",
+                      "flash",
+                      "vignette",
+                      "glow_boost",
+                      "chromatic",
+                      "dim",
+                      "tint",
+                      "contrast",
+                      "radial_blur",
+                      "shockwave",
+                      "invert",
+                      "pixelate",
+                      "fisheye",
+                      "water_ripple",
+                      "heat_haze",
+                      "edge_blur",
+                      "ghost",
+                      "color_keep",
+                      "noise",
+                      "scanlines",
+                      "glitch",
+                      "focus_shift",
+                      "halftone",
+                      "outline",
+                      "ink_wash",
+                      "comic",
+                      "thermal",
+                      "speed_lines",
+                      "lens_drops",
+                      "lens_frost",
+                      "sketch"
+                    ],
+                    "description": "Material operations that stack. The last 7 entries were added in 4.3 from automatic labelling of 197 official materials; depth_fade (25 materials) and fake_volume_lighting (21) are both more common in the corpus than fresnel (16)."
+                  },
+                  "params": {
+                    "type": "object"
+                  }
+                }
+              }
+            },
+            "params": {
+              "description": "Appearance parameters shared across the axes: base colour, emissive intensity, soft-particle depth fade.",
+              "type": "object"
+            },
+            "shading_source": {
+              "description": "Where the surface settings live. 'context' means on the output context itself and therefore readable from the .vfx. 'external_asset' means a Shader Graph or Material holds them, so blend mode and related fields cannot be recovered from the effect alone and are omitted rather than defaulted.",
+              "enum": [
+                "context",
+                "external_asset"
+              ]
+            },
+            "uv_animation": {
+              "description": "Flipbook playback detail. 4.1 has `flipbook` as one entry in the techniques list, which records that a flipbook exists but not how it is played. Frame blending and motion-vector blending are nested refinements of it — in the 14-line package they are two booleans beside a three-value UVMode; in the 17 line they are values of one five-value enum. Version-gated, so both forms are representable. Measured demand: 28 blend_frames, 2 motion_vectors.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "default",
+                    "flipbook",
+                    "scale_and_bias"
+                  ]
+                },
+                "blend_frames": {
+                  "type": "boolean"
+                },
+                "motion_vectors": {
+                  "type": "boolean"
+                },
+                "columns": {
+                  "type": "integer"
+                },
+                "rows": {
+                  "type": "integer"
+                },
+                "fps": {
+                  "type": "number"
+                }
+              }
+            },
+            "emissive": {
+              "description": "Emissive response, a sub-setting of the shading model rather than a technique of its own. Six-way smoke reads its emissive mask from the alpha of the second lightmap, which is why this is nested under lighting.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "none",
+                    "single_channel",
+                    "map",
+                    "multiply"
+                  ]
+                },
+                "multiplier": {
+                  "type": "number"
+                },
+                "exposure_weight": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "not": {
+                  "properties": {
+                    "shading_source": {
+                      "const": "external_asset"
+                    }
+                  },
+                  "required": [
+                    "shading_source"
+                  ]
+                }
+              },
+              "then": {
+                "required": [
+                  "blend"
+                ]
+              }
+            }
+          ]
+        },
+        "bindings": {
+          "description": "Named attribute bindings from simulation to carrier, mirroring Niagara renderer bindings. 4.0 made this a free string map, which is why three whole binding axes stayed invisible until the corpus survey: orientation (48 module hits across 33 systems), billboard facing (10 systems), and the dynamic-material-parameter channel (18 systems). Named keys make a missing axis a validation error instead of a blank spot.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "position": {
+              "$ref": "#/definitions/binding"
+            },
+            "color": {
+              "$ref": "#/definitions/binding"
+            },
+            "size": {
+              "$ref": "#/definitions/binding"
+            },
+            "alpha": {
+              "$ref": "#/definitions/binding"
+            },
+            "orientation": {
+              "$ref": "#/definitions/binding"
+            },
+            "facing": {
+              "description": "How a billboard or mesh orients itself against the view. XOR.",
+              "enum": [
+                "camera_plane",
+                "camera_position",
+                "velocity_aligned",
+                "custom_axis",
+                "mesh_orientation",
+                "advanced",
+                "look_at_position",
+                "look_at_line"
+              ]
+            },
+            "material_params": {
+              "description": "The simulation-to-material channel (Niagara Dynamic Material Parameters: 4 slots x 4 float channels). This is how particle age, speed or random seed reach the shader; without it a material technique can only be driven by constants.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "slot",
+                  "driver"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "slot": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 15
+                  },
+                  "driver": {
+                    "$ref": "#/definitions/driver"
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "width": {
+              "description": "Ribbon width along the trail. Only meaningful for strip carriers; the KB ribbon recipes drive it via width_over_trail.",
+              "$ref": "#/definitions/binding"
+            }
+          }
+        },
+        "params": {
+          "type": "object"
+        },
+        "primitive": {
+          "description": "Planar primitive subdivision, only meaningful for billboard topology (VFXPrimitiveType; note Triangle is index 0, not Quad). Octagon trades vertices for far less overdraw, which is a real authoring decision on heavy smoke. Measured demand: 139 outputs.",
+          "enum": [
+            "triangle",
+            "quad",
+            "octagon"
+          ]
+        },
+        "size_mode": {
+          "description": "World size scales with distance; screen_space holds a constant pixel size. Measured demand: 5 outputs (ScreenSpaceSize block). Low frequency, but it has no other home and changes the read of an effect entirely.",
+          "enum": [
+            "world",
+            "screen_space"
+          ]
+        },
+        "render_state": {
+          "description": "Render-pass settings Unity documents on one page shared by every output context regardless of topology. Not visual identity, but they decide whether an effect reads at all, which is why a structurally correct tree can still render wrong. Measured demand: 254 output settings across the corpus, the largest single block of decisions 4.1 has no slot for.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "soft_particle": {
+              "type": "boolean"
+            },
+            "soft_particle_fade_distance": {
+              "type": "number"
+            },
+            "alpha_clip": {
+              "type": "boolean"
+            },
+            "alpha_threshold": {
+              "type": "number"
+            },
+            "cull": {
+              "enum": [
+                "default",
+                "front",
+                "back",
+                "off"
+              ]
+            },
+            "z_write": {
+              "enum": [
+                "default",
+                "on",
+                "off"
+              ]
+            },
+            "z_test": {
+              "enum": [
+                "default",
+                "less",
+                "less_equal",
+                "always"
+              ]
+            },
+            "cast_shadows": {
+              "type": "boolean"
+            },
+            "double_sided": {
+              "type": "boolean"
+            },
+            "sort": {
+              "enum": [
+                "auto",
+                "off",
+                "on"
+              ]
+            },
+            "sorting_priority": {
+              "type": "integer"
+            },
+            "subpixel_aa": {
+              "type": "boolean"
+            },
+            "camera_fade": {
+              "type": "boolean"
+            },
+            "indirect_draw": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "binding": {
+      "description": "One simulation-to-carrier channel. 'driver' is what varies the value over the particle's life; 4.0 assumed this was always a curve, but the corpus has size driven by speed and colour driven by external signals.",
+      "type": "object",
+      "required": [
+        "driver"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "attribute": {
+          "description": "Engine attribute name when the tree wants to pin one; otherwise the adapter picks the default.",
+          "type": "string"
+        },
+        "driver": {
+          "$ref": "#/definitions/driver"
+        },
+        "params": {
+          "type": "object"
+        }
+      }
+    },
+    "driver": {
+      "enum": [
+        "constant",
+        "curve_over_life",
+        "speed",
+        "age",
+        "distance_travelled",
+        "random",
+        "external_signal"
+      ]
+    },
+    "asset": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "texture",
+            "flipbook",
+            "six_way_lightmap",
+            "motion_vector",
+            "mesh",
+            "point_cache",
+            "vat_bundle",
+            "gradient"
+          ]
+        },
+        "ref": {
+          "type": "string"
+        },
+        "members": {
+          "description": "Compound asset bundle members that must come from one bake and cannot be swapped individually.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "meta": {
+          "type": "object"
+        },
+        "available": {
+          "description": "False marks a declared-but-missing irreducible asset; structure can still be verified, visual parity cannot.",
+          "type": "boolean"
+        }
+      }
+    },
+    "collisionBlock": {
+      "description": "World interaction, factored as Unity factors it: response x shape.",
+      "type": "object",
+      "required": [
+        "shape",
+        "behavior"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "shape": {
+          "enum": [
+            "sphere",
+            "oriented_box",
+            "cone",
+            "plane",
+            "signed_distance_field",
+            "depth_buffer"
+          ]
+        },
+        "behavior": {
+          "enum": [
+            "none",
+            "collide",
+            "kill"
+          ]
+        },
+        "mode": {
+          "description": "Solid keeps points outside the shape, inverted keeps them inside.",
+          "enum": [
+            "solid",
+            "inverted"
+          ]
+        },
+        "params": {
+          "type": "object"
+        }
+      }
+    },
+    "parameter": {
+      "description": "Typed attribute leaf. 4.2 and earlier left value untyped and domain a free string, so the model had no way to know whether a leaf was a float, an enum with a legal value set, or a curve. Measured over the UE corpus: of 24236 rapid-iteration parameters only 53.5% are float, 28.8% are vector-family (vec2/3/4 + position + quat + matrix), and curves are not writable at all. Treating everything as float silently excludes 46.5% of the engine's exposed surface from the model's output space.",
+      "type": "object",
+      "required": [
+        "name",
+        "level",
+        "type",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "level": {
+          "description": "S0 structure / S1 body / S2 detail / S3 engineering.",
+          "enum": [
+            "S0",
+            "S1",
+            "S2",
+            "S3"
+          ]
+        },
+        "type": {
+          "description": "Scalar, vector, curve, or object-reference family. position is NOT the same as vec3: Niagara keeps them distinct for large-world coordinates, and conflating them breaks world-space placement.",
+          "enum": [
+            "float",
+            "int",
+            "bool",
+            "enum",
+            "vec2",
+            "vec3",
+            "vec4",
+            "position",
+            "quat",
+            "matrix",
+            "float_curve",
+            "color_curve",
+            "vector_curve",
+            "color",
+            "texture",
+            "material",
+            "mesh",
+            "data_interface"
+          ]
+        },
+        "value": {
+          "description": "Literal for scalar/vector types; control-point list for curve types; asset path for object references."
+        },
+        "unit": {
+          "description": "Physical unit. Without it a cross-template semantic like 'droplet width 12 cm' cannot be expressed, which is the layer the interface audit found missing.",
+          "enum": [
+            "cm",
+            "m",
+            "cm_per_s",
+            "m_per_s",
+            "deg",
+            "deg_per_s",
+            "s",
+            "hz",
+            "normalized",
+            "count",
+            "unitless"
+          ]
+        },
+        "domain": {
+          "description": "Legal value set. Required for enum; a range for numerics.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            },
+            "step": {
+              "type": "number"
+            },
+            "scale": {
+              "enum": [
+                "linear",
+                "log"
+              ]
+            },
+            "values": {
+              "description": "Legal values for type=enum.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "observability": {
+          "description": "Where this value came from, so evaluation never scores a prior-filled default as if it were recovered from evidence.",
+          "enum": [
+            "observed",
+            "prior_filled",
+            "uncertain"
+          ]
+        },
+        "writable": {
+          "description": "Whether the engine adapter can currently write it. UE's binder covers float and LinearColor only, i.e. 54.6% of rapid-iteration parameters; the rest must be marked so a model is not trained to emit values that cannot land.",
+          "enum": [
+            "direct",
+            "needs_user_param_promotion",
+            "not_writable"
+          ]
+        }
+      }
+    }
+  },
+  "constraint_catalog": [
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=decal",
+      "to": "carrier.appearance.lighting=shader_graph",
+      "class": "capability",
+      "evidence": "A: the URP/HDRP Lit Decal manual states 'This Output does not support Shader Graph', and sg-working-with.html enumerates the only SG-capable outputs as Mesh, Primitive (Quad/Triangle/Octagon) and Strip Quad. Corroborated locally: the package ships no ShaderGraph output class for these topologies.",
+      "note": "decal outputs have no Shader Graph variant"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=volume",
+      "to": "carrier.appearance.lighting=shader_graph",
+      "class": "capability",
+      "evidence": "A: the URP/HDRP Lit Decal manual states 'This Output does not support Shader Graph', and sg-working-with.html enumerates the only SG-capable outputs as Mesh, Primitive (Quad/Triangle/Octagon) and Strip Quad. Corroborated locally: the package ships no ShaderGraph output class for these topologies.",
+      "note": "volume outputs have no Shader Graph variant"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=point",
+      "to": "carrier.appearance.lighting=shader_graph",
+      "class": "capability",
+      "evidence": "A: the URP/HDRP Lit Decal manual states 'This Output does not support Shader Graph', and sg-working-with.html enumerates the only SG-capable outputs as Mesh, Primitive (Quad/Triangle/Octagon) and Strip Quad. Corroborated locally: the package ships no ShaderGraph output class for these topologies.",
+      "note": "point outputs have no Shader Graph variant"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=line",
+      "to": "carrier.appearance.lighting=shader_graph",
+      "class": "capability",
+      "evidence": "A: the URP/HDRP Lit Decal manual states 'This Output does not support Shader Graph', and sg-working-with.html enumerates the only SG-capable outputs as Mesh, Primitive (Quad/Triangle/Octagon) and Strip Quad. Corroborated locally: the package ships no ShaderGraph output class for these topologies.",
+      "note": "line outputs have no Shader Graph variant"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=light",
+      "to": "carrier.appearance.lighting=shader_graph",
+      "class": "capability",
+      "evidence": "A: the URP/HDRP Lit Decal manual states 'This Output does not support Shader Graph', and sg-working-with.html enumerates the only SG-capable outputs as Mesh, Primitive (Quad/Triangle/Octagon) and Strip Quad. Corroborated locally: the package ships no ShaderGraph output class for these topologies.",
+      "note": "light outputs have no Shader Graph variant"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=cube",
+      "to": "carrier.appearance.lighting=shader_graph",
+      "class": "capability",
+      "evidence": "A: the URP/HDRP Lit Decal manual states 'This Output does not support Shader Graph', and sg-working-with.html enumerates the only SG-capable outputs as Mesh, Primitive (Quad/Triangle/Octagon) and Strip Quad. Corroborated locally: the package ships no ShaderGraph output class for these topologies.",
+      "note": "cube outputs have no Shader Graph variant"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=sphere",
+      "to": "carrier.appearance.lighting=shader_graph",
+      "class": "capability",
+      "evidence": "A: the URP/HDRP Lit Decal manual states 'This Output does not support Shader Graph', and sg-working-with.html enumerates the only SG-capable outputs as Mesh, Primitive (Quad/Triangle/Octagon) and Strip Quad. Corroborated locally: the package ships no ShaderGraph output class for these topologies.",
+      "note": "sphere outputs have no Shader Graph variant"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=component",
+      "to": "carrier.appearance.lighting=shader_graph",
+      "class": "capability",
+      "evidence": "A: the URP/HDRP Lit Decal manual states 'This Output does not support Shader Graph', and sg-working-with.html enumerates the only SG-capable outputs as Mesh, Primitive (Quad/Triangle/Octagon) and Strip Quad. Corroborated locally: the package ships no ShaderGraph output class for these topologies.",
+      "note": "component outputs have no Shader Graph variant"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=decal",
+      "to": "carrier.appearance.lighting=specular_color",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on decal outputs"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=decal",
+      "to": "carrier.appearance.lighting=translucent",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on decal outputs"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=decal",
+      "to": "carrier.appearance.lighting=simple_lit",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on decal outputs"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=decal",
+      "to": "carrier.appearance.lighting=simple_lit_translucent",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on decal outputs"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=decal",
+      "to": "carrier.appearance.lighting=six_way",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on decal outputs"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=point",
+      "to": "carrier.appearance.lighting=specular_color",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on point outputs"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=point",
+      "to": "carrier.appearance.lighting=translucent",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on point outputs"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=point",
+      "to": "carrier.appearance.lighting=simple_lit",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on point outputs"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=point",
+      "to": "carrier.appearance.lighting=simple_lit_translucent",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on point outputs"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=point",
+      "to": "carrier.appearance.lighting=six_way",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on point outputs"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=line",
+      "to": "carrier.appearance.lighting=specular_color",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on line outputs"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=line",
+      "to": "carrier.appearance.lighting=translucent",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on line outputs"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=line",
+      "to": "carrier.appearance.lighting=simple_lit",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on line outputs"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=line",
+      "to": "carrier.appearance.lighting=simple_lit_translucent",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on line outputs"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=line",
+      "to": "carrier.appearance.lighting=six_way",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on line outputs"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=component",
+      "to": "carrier.appearance.lighting=specular_color",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on component outputs"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=component",
+      "to": "carrier.appearance.lighting=translucent",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on component outputs"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=component",
+      "to": "carrier.appearance.lighting=simple_lit",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on component outputs"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=component",
+      "to": "carrier.appearance.lighting=simple_lit_translucent",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on component outputs"
+    },
+    {
+      "kind": "excludes",
+      "from": "carrier.topology=component",
+      "to": "carrier.appearance.lighting=six_way",
+      "class": "capability",
+      "evidence": "A: Material Type is documented on Context-OutputLitSettings, whose menu path covers Output Particle (Lit) Quad/Mesh/Strip only, and Unity's own six-way workflow requires converting the context to a lit quad before the dropdown exists.",
+      "note": "Material Type is not exposed on component outputs"
+    },
+    {
+      "kind": "requires",
+      "from": "carrier.appearance.lighting=six_way",
+      "to": "assets.kind=six_way_lightmap",
+      "class": "capability",
+      "evidence": "A: the six-way properties (Positive/Negative Axes Light Map) are gated on Material Type = Six Way Smoke Lit and hold the baked data. Without the pair the shading model has nothing to read.",
+      "note": "six-way shading is meaningless without the baked lightmap pair"
+    },
+    {
+      "kind": "requires",
+      "from": "carrier.primitive",
+      "to": "carrier.topology=billboard",
+      "class": "capability",
+      "evidence": "C: VFXPrimitiveType (Triangle/Quad/Octagon) is declared only by the planar primitive outputs; mesh and strip outputs do not have it.",
+      "note": "planar subdivision only applies to billboard topology"
+    },
+    {
+      "kind": "requires",
+      "from": "element.kind=particle_strip",
+      "to": "carrier.topology=strip",
+      "class": "capability",
+      "evidence": "C: VFXDataParticle.type returns ParticleStrip when hasStrip, and only the QuadStrip/LineStrip outputs consume strip data. It rests on the package source rather than on the manual.",
+      "note": "a strip simulation only admits strip carriers"
+    },
+    {
+      "kind": "requires",
+      "from": "motion.technique=vat_baked",
+      "to": "assets.kind=vat_bundle",
+      "class": "capability",
+      "evidence": "C: the VAT bundle is irreducible and its vertex count must match the baked mesh.",
+      "note": "baked vertex animation needs its bake"
+    },
+    {
+      "kind": "requires",
+      "from": "phase.trigger=event",
+      "to": "relations.type=triggers",
+      "class": "semantic",
+      "evidence": "C: without an incoming triggers edge, trigger=event is parsed and dropped and the causal chain degenerates into a hand-aligned start offset. Visible: whether one element fires another is legible in the video.",
+      "note": "an event trigger must name the element that fires it"
+    },
+    {
+      "kind": "requires",
+      "from": "motion.technique=vat_baked",
+      "to": "carrier.topology=mesh",
+      "class": "semantic",
+      "evidence": "C: as for the vat_baked -> vat_bundle rule above. Visible: baked vertex animation only reads as such on a mesh carrier.",
+      "note": "vertex animation requires a mesh to deform"
+    },
+    {
+      "kind": "requires",
+      "from": "motion.technique=conform_to_target",
+      "to": "relations.type=conforms",
+      "class": "semantic",
+      "evidence": "C: the conform target is named by the cross-tree relation; without one the block has nothing to conform to and is silently ignored.",
+      "note": "conforming needs a declared target"
+    }
+  ],
+  "x_schema_patch_notes": [
+    "4.3.1 (2026-10-12) screen 画面层:kind=screen 的元素不落地、不需要 spawn,phase.envelope 直接作为强度曲线(0→1→0);carriers[0].topology=screen,appearance.techniques 只允许 desaturate{amount 0-1} / flash{color [r,g,b], intensity 0-2} / vignette{intensity 0-1} / glow_boost{intensity 0-8} / chromatic{intensity 0-5};motion 只允许 camera_shake{amplitude_cm 0-40, frequency_hz 1-40, rotation_deg 0-10} / camera_punch{zoom 0.7-2}。多个 screen 元素按帧相加后截断;树里没有 screen 元素时画面与 4.3.0 逐像素一致。执行器:VFX_SCREEN=1。",
+    "4.3.2 (2026-10-13) 画面层第二批(仍只加枚举,schema_version 仍写 4.3.0):techniques + dim{amount 0-1}(整幅压暗)/ tint{color [r,g,b], amount 0-1}(持续偏色)/ contrast{amount 0-1}(对比度拉高)/ radial_blur{intensity 0-1, center [u,v]}(以 center 为中心的径向模糊,center 画面 UV、左上原点、默认 [0.5,0.5])/ shockwave{intensity 0-1, width 0.02-0.3, center [u,v]}(从 center 向外扩的环形折射,半径随包络时长 0→满屏);motion + hit_stop{frames 2-8}(包络 start 那一帧画面定住 frames 帧,之后整体顺延,片长仍 90 帧)。老树逐像素不变。执行器 VFX_SCREEN=1。",
+    "4.3.3 (2026-10-13) 画面层第三批(bench 后处理组缺口,仍只加枚举):techniques + invert{intensity}(反色负片)/ pixelate{size 0.005-0.2}(像素化,方块边长占画面宽的比例)/ fisheye{intensity}(鱼眼鼓起)/ water_ripple{intensity, speed}(全屏水波扭动)/ heat_haze{intensity, center [u,v], radius 0.05-0.8, speed}(局部热浪)/ edge_blur{intensity}(四周模糊、中心清楚)/ ghost{intensity, offset 0.002-0.08, wobble_hz}(左右错开的重影)/ color_keep{color, tolerance, amount}(只留一种颜色其余黑白)/ noise{intensity}(满屏噪点)/ scanlines{intensity, speed}(横向扫描线)/ glitch{intensity}(故障横带错位 + 色块)/ focus_shift{from_m, to_m, aperture}(对焦从 from_m 移到 to_m,浅景深);motion + slow_mo{rate 0.15-0.8, duration_s 0.1-1.5}(慢动作,出片阶段整数倍复制帧);另 flash 加 hold_s 0-1(白屏停留)、vignette 加 color(彩色暗角)、hit_stop frames 上限 30。老树逐像素不变。",
+    "4.3.4 (2026-10-13) 屏幕风格化(仍只加枚举,screen 元素上用):techniques + halftone{dot_size 0.004-0.04, intensity}(漫画网点)/ outline{thickness 0.5-4, intensity, color}(深度边 + 颜色边描线)/ ink_wash{intensity}(水墨:去色、边加深晕开、纸纹)/ comic{intensity}(= 色阶 4 + 网点 + 黑描边)/ thermal{intensity}(热成像:亮度→深蓝到橙白,人台 / 道具按 CustomDepth 遮罩强制橙红)/ speed_lines{intensity, center [u,v], density 20-160}(漫画集中线)/ lens_drops{density 0.05-1, intensity, grid 3-16}(镜头水滴下滑)/ lens_frost{coverage 0.05-0.6, intensity}(镜头冰霜从四边长进)/ sketch{intensity}(铅笔素描);posterize{levels 2-16} 在 screen 元素上 = 整幅色阶化。执行器第二张后处理材质 M_PP_Style_v1。老树逐像素不变。"
+  ]
+}

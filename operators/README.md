@@ -26,6 +26,7 @@ metrics; 3D-object needs Chamfer + PBR checks; motion needs foot-skate + jerk).
 | `gen_motion` | `GenMotionOperator` | Rig a character, generate or fetch a clip, and retarget it | `rig_character`, `generate_motion`, `fetch_motion`, `retarget_motion` |
 | `gen_audio` | `GenAudioOperator` | Generate character dialogue and game sound effects | `generate_dialogue`, `generate_sound_effect`, `prepare_reference_audio`, `resample_audio` |
 | `gen_cg_video` | `GenCGVideoOperator` | Generate CG / cutscene video | — |
+| `gen_vfx` | `GenVFXOperator` | Compile and render one effect tree (JSON) in UE5, Unity or Godot | `tree_io`, `executor_runtime` |
 
 `gen_motion` covers rigging, text-to-motion, library downloads, and retargeting
 in one operator; `task_type` on the task selects the route, so there is no
@@ -47,6 +48,13 @@ without a model, weights, or a GPU. Only `gen_3d_scene` (boundary-edge ratio,
 largest-component share, stretch p99) and `gen_motion` (rig, BVH, and retarget
 artifact checks) are implemented; the remaining `metrics/` packages are empty
 placeholders.
+
+`gen_vfx` takes no generative model: the author writes the effect tree, and the injected
+`renderer` is the executor runtime. Its `metrics/` read the executor report (rendered,
+degraded elements, failed tree code). The executor code is in
+`engine_adapters/<engine>/vfx/effect_tree/`; the binary stage projects and asset banks are
+pinned in [executor_catalog.json](gen_vfx/funcs/executor_catalog.json) and downloaded into
+`.models/vfx_executor/` on first use.
 
 ## Reusable assets from Hugging Face
 
