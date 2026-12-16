@@ -47,9 +47,9 @@ namespace A3Game.EngineAdapters
         public float radius = 0.2f;
         public float intensity = 1f;
         public VFXStyle style = VFXStyle.Natural;
-        /// <summary>Probability (0-1) that a dying flame tongue releases an ember.</summary>
+        /// <summary>Ember density (0-1): embers per second = emissionRate * emberChance * 0.5. 0 disables.</summary>
         public float emberChance = 0.22f;
-        /// <summary>Adds a soft additive glow at the base of the fire.</summary>
+        /// <summary>Adds a soft additive glow at the base of the fire and on the ground below it.</summary>
         public bool baseGlow = true;
     }
 
@@ -84,6 +84,7 @@ namespace A3Game.EngineAdapters
         static Texture2D smokeSheet;
         static Texture2D flameSheet;
         static Texture2D ringTexture;
+        static Texture2D emberTexture;
 
         public static GameObject SpawnPrefab(
             GameObject prefab,
@@ -158,6 +159,8 @@ namespace A3Game.EngineAdapters
             shape.radius = options.radius;
             shape.angle = 14f;
             ps.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f);
+            // Keep newborn puffs out of the ground plane (avoids a hard slice line).
+            ps.transform.localPosition = new Vector3(0f, options.startSize * 0.35f, 0f);
 
             // Puffs drift with the wind as they rise.
             SetWorldVelocity(ps, options.wind);
@@ -193,7 +196,8 @@ namespace A3Game.EngineAdapters
             if (options.baseGlow) AddFireGlow(root.transform, options);
             var ps = CreateSystem(root.transform, "fire", true, GetFlameSheet());
             ConfigureFire(ps, options, options.loop, 0);
-            AddEmbers(ps, options);
+            AddFireCore(root.transform, options);
+            AddEmbers(root.transform, options);
             AddStyleAccent(root.transform, options.style, options.loop, options.duration);
             PlayAndScheduleCleanup(root, ps, options.loop, options.duration, options.lifetime * 2.2f);
             return root;
@@ -225,38 +229,104 @@ namespace A3Game.EngineAdapters
                 new[] { (0f, 1f), (0.35f, 0.85f), (1f, 0f) }));
             systems.Add(flash);
 
-            // 2. Expanding fireball of noisy additive puffs that quickly decelerate.
-            var fireball = CreateSystem(root.transform, "fireball", true, GetSmokeSheet());
+            // 2. Layered fireball: staggered puffs so it keeps boiling instead of
+            //    popping as one uniform ball.
             var fireCount = Mathf.Clamp(Mathf.RoundToInt(options.particleCount * 0.5f), 6, 64);
-            ConfigureOneShot(fireball, fireCount, 0f);
+            var stagger = new[] { 0f, life * 0.06f, life * 0.13f };
+            var share = new[] { 0.5f, 0.3f, 0.2f };
+
+            // 2a. Dark, alpha-blended rim behind the flames: gives the ball a
+            //     silhouette and turns into soot as the fire burns out.
+            var rim = CreateSystem(root.transform, "fireball_rim", false, GetSmokeSheet());
+            ConfigureStaggered(rim, Mathf.Max(4, Mathf.RoundToInt(fireCount * 0.6f)), stagger, share);
+            main = rim.main;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(life * 0.9f, life * 1.5f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(options.speed * 0.4f, options.speed * 0.85f);
+            main.startSize = new ParticleSystem.MinMaxCurve(options.startSize * 2.4f, options.startSize * 4f);
+            main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            main.gravityModifier = -0.12f;
+            var shape = rim.shape;
+            shape.shapeType = ParticleSystemShapeType.Sphere;
+            shape.radius = Mathf.Max(0.03f, options.radius * 1.4f);
+            var limit = rim.limitVelocityOverLifetime;
+            limit.enabled = true;
+            limit.limit = options.speed * 0.07f;
+            limit.dampen = 0.2f;
+            var rot = rim.rotationOverLifetime;
+            rot.enabled = true;
+            rot.z = new ParticleSystem.MinMaxCurve(-1f, 1f);
+            SetRandomTile(rim, 2, 2);
+            SetSizeCurve(rim, new AnimationCurve(
+                new Keyframe(0f, 0.4f), new Keyframe(0.25f, 0.95f), new Keyframe(1f, 1.45f)));
+            SetColorGradient(rim, Grad(
+                new[]
+                {
+                    (0f, new Color(0.45f, 0.16f, 0.04f)), (0.3f, new Color(0.2f, 0.1f, 0.06f)),
+                    (1f, new Color(0.17f, 0.15f, 0.14f))
+                },
+                new[] { (0f, 0f), (0.12f, 0.85f), (0.5f, 0.55f), (1f, 0f) }));
+            SetSorting(rim, 2f);
+            systems.Add(rim);
+
+            // 2b. Orange body: noisy additive puffs, quickly cooling to red then nothing.
+            var fireball = CreateSystem(root.transform, "fireball", true, GetSmokeSheet());
+            ConfigureStaggered(fireball, fireCount, stagger, share);
             main = fireball.main;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(life * 0.55f, life * 1.0f);
+            main.startLifetime = new ParticleSystem.MinMaxCurve(life * 0.45f, life * 0.9f);
             main.startSpeed = new ParticleSystem.MinMaxCurve(options.speed * 0.35f, options.speed * 0.8f);
-            main.startSize = new ParticleSystem.MinMaxCurve(options.startSize * 2.2f, options.startSize * 3.6f);
+            main.startSize = new ParticleSystem.MinMaxCurve(options.startSize * 1.6f, options.startSize * 3.8f);
             main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
             main.gravityModifier = -0.15f;
-            var shape = fireball.shape;
+            shape = fireball.shape;
             shape.shapeType = ParticleSystemShapeType.Sphere;
             shape.radius = Mathf.Max(0.02f, options.radius);
-            var limit = fireball.limitVelocityOverLifetime;
+            limit = fireball.limitVelocityOverLifetime;
             limit.enabled = true;
             limit.limit = options.speed * 0.08f;
             limit.dampen = 0.22f;
-            var rot = fireball.rotationOverLifetime;
+            rot = fireball.rotationOverLifetime;
             rot.enabled = true;
-            rot.z = new ParticleSystem.MinMaxCurve(-1.2f, 1.2f);
+            rot.z = new ParticleSystem.MinMaxCurve(-2f, 2f);
+            var fbNoise = fireball.noise;
+            fbNoise.enabled = true;
+            fbNoise.strength = 0.4f * s;
+            fbNoise.frequency = 1.2f / s;
+            fbNoise.scrollSpeed = 0.8f;
             SetRandomTile(fireball, 2, 2);
             SetSizeCurve(fireball, new AnimationCurve(
-                new Keyframe(0f, 0.35f), new Keyframe(0.25f, 0.9f), new Keyframe(1f, 1.25f)));
+                new Keyframe(0f, 0.3f), new Keyframe(0.2f, 0.9f), new Keyframe(1f, 1.3f)));
             SetColorGradient(fireball, Grad(
                 new[]
                 {
-                    (0f, new Color(1f, 0.92f, 0.65f)), (0.18f, new Color(1f, 0.6f, 0.16f)),
-                    (0.45f, new Color(0.9f, 0.28f, 0.04f)), (0.75f, new Color(0.4f, 0.07f, 0.02f)),
-                    (1f, new Color(0.08f, 0.02f, 0f))
+                    (0f, new Color(1f, 0.85f, 0.5f)), (0.12f, new Color(1f, 0.55f, 0.12f)),
+                    (0.35f, new Color(0.85f, 0.22f, 0.03f)), (0.6f, new Color(0.35f, 0.06f, 0.02f)),
+                    (1f, new Color(0.05f, 0.01f, 0f))
                 },
-                new[] { (0f, 0.8f), (0.4f, 0.6f), (1f, 0f) }));
+                new[] { (0f, 0.9f), (0.3f, 0.65f), (0.65f, 0.25f), (1f, 0f) }));
             systems.Add(fireball);
+
+            // 2c. White-hot core: few small, bright puffs that die first.
+            var core = CreateSystem(root.transform, "fireball_core", true, GetSmokeSheet());
+            ConfigureStaggered(core, Mathf.Max(3, fireCount / 4), stagger, share);
+            main = core.main;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(life * 0.22f, life * 0.4f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(options.speed * 0.1f, options.speed * 0.3f);
+            main.startSize = new ParticleSystem.MinMaxCurve(options.startSize * 1.4f, options.startSize * 2.4f);
+            main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            shape = core.shape;
+            shape.shapeType = ParticleSystemShapeType.Sphere;
+            shape.radius = Mathf.Max(0.02f, options.radius * 0.6f);
+            rot = core.rotationOverLifetime;
+            rot.enabled = true;
+            rot.z = new ParticleSystem.MinMaxCurve(-3f, 3f);
+            SetRandomTile(core, 2, 2);
+            SetSizeCurve(core, new AnimationCurve(
+                new Keyframe(0f, 0.5f), new Keyframe(0.3f, 1f), new Keyframe(1f, 0.8f)));
+            SetColorGradient(core, Grad(
+                new[] { (0f, Color.white), (0.4f, new Color(1f, 0.92f, 0.6f)), (1f, new Color(1f, 0.6f, 0.15f)) },
+                new[] { (0f, 0.95f), (0.5f, 0.7f), (1f, 0f) }));
+            SetSorting(core, -2f);
+            systems.Add(core);
 
             // 3. Lingering smoke that takes over once the fireball fades.
             var smoke = CreateSystem(root.transform, "smoke", false, GetSmokeSheet());
@@ -499,10 +569,10 @@ namespace A3Game.EngineAdapters
             main.startLifetime = new ParticleSystem.MinMaxCurve(
                 options.lifetime * 0.6f, options.lifetime * 0.9f);
             main.startSpeed = new ParticleSystem.MinMaxCurve(
-                options.riseSpeed * 0.7f, options.riseSpeed * 1.15f);
+                options.riseSpeed * 0.55f, options.riseSpeed * 0.95f);
             main.startSize = new ParticleSystem.MinMaxCurve(
-                options.startSize * 1.1f, options.startSize * 1.6f);
-            main.startRotation = new ParticleSystem.MinMaxCurve(-0.2f, 0.2f);
+                options.startSize * 1.05f, options.startSize * 1.55f);
+            main.startRotation = new ParticleSystem.MinMaxCurve(-0.15f, 0.15f);
             main.simulationSpace = ParticleSystemSimulationSpace.World;
 
             var emission = ps.emission;
@@ -514,12 +584,18 @@ namespace A3Game.EngineAdapters
             shape.radius = options.radius;
             shape.angle = 6f;
             ps.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f);
+            // Lift so the rounded base of the tongue texture sits on the ground
+            // instead of being sliced off by it.
+            ps.transform.localPosition = new Vector3(0f, options.startSize * 0.22f, 0f);
 
             // Pull tongues toward the axis so the flame narrows as it rises.
             var velocity = ps.velocityOverLifetime;
             velocity.enabled = true;
             velocity.space = ParticleSystemSimulationSpace.Local;
             velocity.radial = new ParticleSystem.MinMaxCurve(-options.radius * 1.6f);
+            // Tongues slow down as they rise so the tips stay attached to the body.
+            velocity.speedModifier = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
+                new Keyframe(0f, 1f), new Keyframe(0.5f, 0.72f), new Keyframe(1f, 0.5f)));
 
             var noise = ps.noise;
             noise.enabled = true;
@@ -531,10 +607,49 @@ namespace A3Game.EngineAdapters
             noise.scrollSpeed = 1.3f;
             noise.octaveCount = 2;
             SetRandomTile(ps, 2, 2);
+            // Wide at the base, steadily thinner towards the tip.
             SetSizeCurve(ps, new AnimationCurve(
-                new Keyframe(0f, 0.7f), new Keyframe(0.15f, 1f),
-                new Keyframe(0.55f, 0.75f), new Keyframe(1f, 0.25f)));
+                new Keyframe(0f, 0.65f), new Keyframe(0.12f, 1f),
+                new Keyframe(0.5f, 0.72f), new Keyframe(1f, 0.12f)));
             SetColorGradient(ps, FireGradient(options.intensity, options.style));
+        }
+
+        /// <summary>Small, dense, bright licks hugging the ground: gives the fire a solid root.</summary>
+        static void AddFireCore(Transform parent, FireOptions options)
+        {
+            var core = CreateSystem(parent, "fire_core", true, GetFlameSheet());
+            var main = core.main;
+            main.loop = options.loop;
+            main.duration = Mathf.Max(0.05f, options.duration);
+            main.startLifetime = new ParticleSystem.MinMaxCurve(
+                options.lifetime * 0.3f, options.lifetime * 0.45f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(
+                options.riseSpeed * 0.25f, options.riseSpeed * 0.45f);
+            main.startSize = new ParticleSystem.MinMaxCurve(
+                options.startSize * 0.8f, options.startSize * 1.15f);
+            main.startRotation = new ParticleSystem.MinMaxCurve(-0.1f, 0.1f);
+            var emission = core.emission;
+            emission.rateOverTime = options.emissionRate * 0.6f;
+            var shape = core.shape;
+            shape.shapeType = ParticleSystemShapeType.Cone;
+            shape.radius = Mathf.Max(0.01f, options.radius * 0.75f);
+            shape.angle = 4f;
+            core.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f);
+            core.transform.localPosition = new Vector3(0f, options.startSize * 0.14f, 0f);
+            var noise = core.noise;
+            noise.enabled = true;
+            noise.strength = 0.15f;
+            noise.frequency = 2f;
+            noise.scrollSpeed = 1.5f;
+            SetRandomTile(core, 2, 2);
+            SetSizeCurve(core, new AnimationCurve(
+                new Keyframe(0f, 0.8f), new Keyframe(0.25f, 1f), new Keyframe(1f, 0.35f)));
+            var p = FirePalette(options.style);
+            var peak = Mathf.Clamp01(0.5f * Mathf.Max(0.1f, options.intensity));
+            SetColorGradient(core, Grad(
+                new[] { (0f, p[0]), (0.5f, Color.Lerp(p[0], p[1], 0.5f)), (1f, p[1]) },
+                new[] { (0f, 0f), (0.12f, peak), (0.6f, peak * 0.7f), (1f, 0f) }));
+            SetSorting(core, -1f);
         }
 
         static void AddFireGlow(Transform parent, FireOptions options)
@@ -559,44 +674,79 @@ namespace A3Game.EngineAdapters
                 new[] { (0f, palette[2]), (1f, palette[2]) },
                 new[] { (0f, 0f), (0.3f, glowAlpha), (1f, 0f) }));
             SetSorting(glow, 2f);
-            glow.Play();
+
+            // Warm light pool on the ground (horizontal billboard just above y=0).
+            var pool = CreateSystem(parent, "fire_ground_glow", true, GetSoftParticle());
+            pool.transform.localPosition = new Vector3(0f, 0.02f, 0f);
+            pool.GetComponent<ParticleSystemRenderer>().renderMode =
+                ParticleSystemRenderMode.HorizontalBillboard;
+            main = pool.main;
+            main.loop = options.loop;
+            main.duration = Mathf.Max(0.05f, options.duration);
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.5f, 0.8f);
+            main.startSpeed = 0f;
+            main.startSize = new ParticleSystem.MinMaxCurve(
+                options.startSize * 3.4f + options.radius * 4f,
+                options.startSize * 4f + options.radius * 4f);
+            main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            emission = pool.emission;
+            emission.rateOverTime = 6f;
+            var poolShape = pool.shape;
+            poolShape.enabled = false;
+            var poolAlpha = Mathf.Clamp01(0.22f * Mathf.Max(0.1f, options.intensity));
+            SetColorGradient(pool, Grad(
+                new[] { (0f, palette[1]), (1f, palette[2]) },
+                new[] { (0f, 0f), (0.35f, poolAlpha), (1f, 0f) }));
+            SetSorting(pool, 5f);
         }
 
-        static void AddEmbers(ParticleSystem fire, FireOptions options)
+        static void AddEmbers(Transform parent, FireOptions options)
         {
             if (options.emberChance <= 0f) return;
-            var embers = CreateSystem(fire.transform, "embers", true, GetSoftParticle());
+            var embers = CreateSystem(parent, "embers", true, GetEmberTexture());
+            embers.transform.localPosition = new Vector3(0f, options.startSize * 0.6f, 0f);
+            embers.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f);
             var main = embers.main;
-            main.loop = false;
-            main.duration = 0.1f;
+            main.loop = options.loop;
+            main.duration = Mathf.Max(0.05f, options.duration);
             main.startLifetime = new ParticleSystem.MinMaxCurve(
-                options.lifetime * 0.7f, options.lifetime * 1.6f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(0.1f, 0.5f);
+                options.lifetime * 0.9f, options.lifetime * 1.7f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(
+                options.riseSpeed * 0.6f, options.riseSpeed * 1.3f);
             main.startSize = new ParticleSystem.MinMaxCurve(
-                options.startSize * 0.03f, options.startSize * 0.06f);
-            main.gravityModifier = -0.12f;
+                options.startSize * 0.13f, options.startSize * 0.22f);
+            main.gravityModifier = -0.08f;
             var emission = embers.emission;
-            emission.rateOverTime = 0f;
-            emission.SetBursts(new[] { MakeBurst(1) });
+            emission.rateOverTime = Mathf.Max(
+                1f, options.emissionRate * Mathf.Clamp01(options.emberChance) * 0.5f);
+            // Occasional pops of several embers at once.
+            emission.SetBursts(new[] { new ParticleSystem.Burst(0.4f, 2, 4, 0, 1.3f) });
             var shape = embers.shape;
-            shape.shapeType = ParticleSystemShapeType.Sphere;
-            shape.radius = 0.02f;
+            shape.shapeType = ParticleSystemShapeType.Cone;
+            shape.angle = 22f;
+            shape.radius = Mathf.Max(0.02f, options.radius * 0.8f);
+            var limit = embers.limitVelocityOverLifetime;
+            limit.enabled = true;
+            limit.limit = Mathf.Max(0.1f, options.riseSpeed * 0.7f);
+            limit.dampen = 0.08f;
             var noise = embers.noise;
             noise.enabled = true;
-            noise.strength = 0.9f;
-            noise.frequency = 2.2f;
-            noise.scrollSpeed = 1.5f;
-            SetStretched(embers, 0.02f, 1f);
+            noise.strength = 0.45f;
+            noise.frequency = 1.1f;
+            noise.scrollSpeed = 0.9f;
+            noise.octaveCount = 2;
             var palette = FirePalette(options.style);
             SetColorGradient(embers, Grad(
-                new[] { (0f, palette[0]), (0.3f, palette[1]), (1f, palette[2]) },
-                new[] { (0f, 1f), (0.75f, 0.9f), (1f, 0f) }));
-            SetSizeCurve(embers, new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(1f, 0.3f)));
-
-            var sub = fire.subEmitters;
-            sub.enabled = true;
-            sub.AddSubEmitter(embers, ParticleSystemSubEmitterType.Death,
-                ParticleSystemSubEmitterProperties.InheritNothing, Mathf.Clamp01(options.emberChance));
+                new[] { (0f, palette[0]), (0.25f, palette[1]), (1f, palette[2]) },
+                new[] { (0f, 0f), (0.05f, 1f), (0.7f, 0.9f), (1f, 0f) }));
+            SetSizeCurve(embers, new AnimationCurve(
+                new Keyframe(0f, 1f), new Keyframe(0.6f, 0.8f), new Keyframe(1f, 0.25f)));
+            AddTrails(embers, 0.16f, 0.01f, palette[2]);
+            var trails = embers.trails;
+            trails.ratio = 1f;
+            trails.widthOverTrail = new ParticleSystem.MinMaxCurve(
+                0.7f, new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(1f, 0f)));
+            SetSorting(embers, -2f);
         }
 
         static void ConfigureGroundDust(
@@ -636,6 +786,21 @@ namespace A3Game.EngineAdapters
             SetColorGradient(ps, Grad(
                 new[] { (0f, c * 0.85f), (0.4f, (Color)c), (1f, light) },
                 new[] { (0f, 0f), (0.08f, c.a), (0.5f, c.a * 0.6f), (1f, 0f) }));
+        }
+
+        /// <summary>One-shot system whose particles are split over several delayed bursts.</summary>
+        static void ConfigureStaggered(ParticleSystem ps, int count, float[] delays, float[] shares)
+        {
+            var main = ps.main;
+            main.loop = false;
+            main.duration = Mathf.Max(0.05f, delays[delays.Length - 1] + 0.05f);
+            var emission = ps.emission;
+            emission.rateOverTime = 0f;
+            var bursts = new ParticleSystem.Burst[delays.Length];
+            for (var i = 0; i < delays.Length; i++)
+                bursts[i] = new ParticleSystem.Burst(
+                    delays[i], (short)Mathf.Clamp(Mathf.RoundToInt(count * shares[i]), 1, short.MaxValue));
+            emission.SetBursts(bursts);
         }
 
         static void ConfigureOneShot(ParticleSystem ps, int count, float delay)
@@ -756,18 +921,24 @@ namespace A3Game.EngineAdapters
 
         static void AddTrails(ParticleSystem ps, float trailLifetime)
         {
+            AddTrails(ps, trailLifetime, 0.04f, new Color(1f, 0.5f, 0.15f));
+        }
+
+        static void AddTrails(
+            ParticleSystem ps, float trailLifetime, float minVertexDistance, Color tailColor)
+        {
             var trails = ps.trails;
             trails.enabled = true;
             trails.ratio = 0.7f;
             trails.lifetime = new ParticleSystem.MinMaxCurve(Mathf.Max(0.02f, trailLifetime));
-            trails.minVertexDistance = 0.04f;
+            trails.minVertexDistance = minVertexDistance;
             trails.dieWithParticles = true;
             trails.inheritParticleColor = true;
             trails.sizeAffectsWidth = true;
             trails.widthOverTrail = new ParticleSystem.MinMaxCurve(
                 0.6f, new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(1f, 0f)));
             trails.colorOverTrail = new ParticleSystem.MinMaxGradient(Grad(
-                new[] { (0f, Color.white), (1f, new Color(1f, 0.5f, 0.15f)) },
+                new[] { (0f, Color.white), (1f, tailColor) },
                 new[] { (0f, 1f), (1f, 0f) }));
             ps.GetComponent<ParticleSystemRenderer>().trailMaterial =
                 GetMaterial(true, GetSoftParticle());
@@ -828,10 +999,11 @@ namespace A3Game.EngineAdapters
             return Grad(
                 new[]
                 {
-                    (0f, p[0]), (0.14f, Color.Lerp(p[0], p[1], 0.65f)), (0.35f, p[1]),
-                    (0.62f, p[2]), (1f, p[3])
+                    (0f, p[0]), (0.12f, Color.Lerp(p[0], p[1], 0.65f)), (0.3f, p[1]),
+                    (0.58f, p[2]), (1f, p[3])
                 },
-                new[] { (0f, 0f), (0.07f, peak), (0.5f, peak * 0.85f), (0.8f, peak * 0.45f), (1f, 0f) });
+                // Fade starts early so the upper tips dissolve instead of floating.
+                new[] { (0f, 0f), (0.06f, peak), (0.32f, peak * 0.9f), (0.68f, peak * 0.4f), (1f, 0f) });
         }
 
         static Gradient SmokeGradient(Color color, VFXStyle style)
@@ -1092,6 +1264,28 @@ namespace A3Game.EngineAdapters
             flameSheet.SetPixels(pixels);
             flameSheet.Apply(true, true);
             return flameSheet;
+        }
+
+        /// <summary>Hot point with a tight bright core and short halo (embers).</summary>
+        static Texture2D GetEmberTexture()
+        {
+            if (emberTexture != null) return emberTexture;
+            const int size = 32;
+            emberTexture = NewTexture("AAAGF_Ember", size);
+            var pixels = new Color[size * size];
+            for (var y = 0; y < size; y++)
+            for (var x = 0; x < size; x++)
+            {
+                var dx = (x + 0.5f) / size * 2f - 1f;
+                var dy = (y + 0.5f) / size * 2f - 1f;
+                var r = Mathf.Sqrt(dx * dx + dy * dy);
+                var core = Smooth(Mathf.Clamp01((0.55f - r) / 0.25f));
+                var halo = Mathf.Clamp01(1f - r) * 0.6f;
+                pixels[y * size + x] = new Color(1f, 1f, 1f, Mathf.Clamp01(core + halo * halo));
+            }
+            emberTexture.SetPixels(pixels);
+            emberTexture.Apply(true, true);
+            return emberTexture;
         }
 
         static Texture2D GetRingTexture()
