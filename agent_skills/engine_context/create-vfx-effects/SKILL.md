@@ -14,8 +14,9 @@ are fallbacks for projects without a suitable asset.
 - For UE5, read `<REPO_PATH>/engine_adapters/ue5/vfx/editor/vfx_functions.py` and call its Python API
   inside Unreal Editor.
 - For Unity, read
-  `<REPO_PATH>/engine_adapters/unity3d/vfx/Runtime/A3Game_VFX.cs`. Copy it under the
-  target project's `Assets/` directory before referencing the class.
+  `<REPO_PATH>/engine_adapters/unity3d/vfx/Runtime/A3Game_VFX.cs`. Copy it together
+  with `A3Game_SoftParticle.shader` from the same folder under the target project's
+  `Assets/` directory before referencing the class. See "Unity Shader Setup" below.
 - Keep engine-specific code out of host Python and model/operator modules.
 
 For Mechanic tasks, `UEClient` remains the only host-side Unreal API. Use the VFX
@@ -99,11 +100,37 @@ to unused parameters, so preview one instance before applying a batch change.
   `textureSheetTiles`. Use `forceAlphaBlend` only to correct a converted URP
   material; leave the package material unchanged.
 - Call `Stop(root, immediate)` for looping smoke or fire.
+- The fallback textures (soft dot, smoke puff sheet, flame-tongue sheet, shockwave
+  ring) are generated in code. Fire uses additive flame tongues, a base glow, and
+  ember sub-emitters. Explosions use a flash, a fireball, smoke, sparks with
+  trails, and, when a collider is found below within `groundProbeDistance`, a
+  shockwave ring and a dust skirt. Dust stays low and spreads along the ground.
+- Optional tuning fields that have defaults: `SmokeOptions.wind` and `growth`,
+  `FireOptions.emberChance` and `baseGlow`, and `BurstOptions.groundEffects`,
+  `groundProbeDistance`, and `dustColor`.
 - `SpawnInkSmoke`, `SpawnFrostFire`, and `SpawnCyberFire` are experimental
   fallbacks; the reviewed stylized baselines are the UE systems above.
 - Treat positions and sizes as meters.
 - Require the built-in `com.unity.modules.particlesystem` module. Add it to
   `Packages/manifest.json` when a stripped-down project has disabled it.
+
+### Unity Shader Setup
+
+The procedural effects look up `A3Game/SoftParticle` with `Shader.Find`. Copy
+`A3Game_SoftParticle.shader` next to `A3Game_VFX.cs`; it works in the built-in
+pipeline and URP. Without it, the code falls back to URP `Particles/Unlit` or
+built-in `Particles/Standard Unlit` and sets blend mode, keywords, and render queue
+3000 itself, but that path is less predictable across pipelines.
+
+`Shader.Find` only sees shaders that are included in a player build. Do one of:
+
+- Add `A3Game/SoftParticle` to *Project Settings > Graphics > Always Included
+  Shaders*.
+- Or keep a reference to it under a `Resources/` folder, for example a material
+  `Assets/Resources/A3Game_SoftParticle.mat` that uses the shader.
+
+In a player build, a missing shader produces square or opaque particles; check this
+before shipping. The editor always finds it, so editor previews do not prove it.
 
 ```csharp
 using A3Game.EngineAdapters;
