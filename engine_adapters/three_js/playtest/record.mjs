@@ -11,13 +11,15 @@ import { mkdir, mkdtemp, readFile, rename, stat, writeFile } from 'node:fs/promi
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import path from 'node:path';
 
 function parseArgs(argv) {
   const out = {};
   const supported = new Set(['url', 'output-dir', 'duration', 'fps', 'width', 'height',
     'playwright-root', 'browser-executable', 'action-plan', 'look', 'warmup', 'hold',
-    'mode', 'allow-partial-plan', 'self-test', 'preview', 'poster', 'source-hash']);
+    'mode', 'allow-partial-plan', 'self-test', 'preview', 'poster', 'source-hash',
+    'initial-state']);
   for (let i = 2; i < argv.length; i += 1) {
     const key = argv[i].slice(2);
     if (!argv[i].startsWith('--') || !supported.has(key)) throw new Error(`Unknown option: ${argv[i]}`);
@@ -138,7 +140,26 @@ const RESOLVE = (names) => {
   });
 };
 
-function normalize(raw, source, budgetSeconds, fps, allowPartial = false) {
+/** Resolve planned action names to key codes or Mouse0 via the game's declared bindings. */
+const RESOLVE_PLAN = (names) => {
+  const input = globalThis.__A3GAME_GAME__?.input;
+  const table = { ...(input?.keyBindings ?? {}), ...(input?.actionBindings ?? {}) };
+  return names.map((name) => {
+    if (/^Mouse0$/i.test(name)) {
+      return { name, code: null, mouse: true, declared: true };
+    }
+    if (/^(Key|Digit|Arrow|Numpad|F\d)/.test(name) || /^(Space|Shift|Control|Alt|Tab|Enter|Escape)/.test(name)) {
+      return { name, code: name, mouse: false, declared: true };
+    }
+    const code = Object.entries(table).find(([, action]) => action === name)?.[0];
+    if (code && /^Mouse0$/i.test(code)) {
+      return { name, code: null, mouse: true, declared: true };
+    }
+    return { name, code: code && !/^Mouse/i.test(code) ? code : null, mouse: false, declared: code !== undefined };
+  });
+};
+
+function normalize(raw, source, budgetSeconds, fps, allowPartial = false, resolution = {}) {
   if (!Array.isArray(raw)) throw new Error('Plan actions must be an array');
   const codes = (value, name) => {
     if (value === undefined) return [];
@@ -149,17 +170,38 @@ function normalize(raw, source, budgetSeconds, fps, allowPartial = false) {
   };
   const actions = raw.map((item, index) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`Invalid action ${index}`);
-    const seconds = item.duration ?? item.seconds;
+    const seconds = item.duration_ms === undefined ? item.duration ?? item.seconds : Number(item.duration_ms) / 1000;
     if (seconds !== undefined && (!Number.isFinite(Number(seconds)) || Number(seconds) <= 0)) {
       throw new Error(`Invalid duration for action ${index}`);
     }
-    const keys = codes(item.keys, 'keys');
-    const taps = codes(item.taps, 'taps');
+    let keys = codes(item.keys, 'keys');
+    let taps = codes(item.taps, 'taps');
+    let mouse = Boolean(item.mouse);
+    // A planned `action` name resolves through the game's own bindings. A name
+    // the game does not declare is a hard error: a plan that says "attack" but
+    // presses nothing must never report success. `wait` is a legal no-op.
+    if (item.action !== undefined) {
+      const planned = item.action;
+      if (typeof planned !== 'string' || !planned.trim()) {
+        throw new Error(`Action ${index} has a non-string action name`);
+      }
+      if (planned !== 'wait') {
+        const resolved = resolution[planned];
+        if (!resolved || (!resolved.code && !resolved.mouse)) {
+          throw new Error(
+            `Action ${index} ("${planned}") is not declared by the game; expose it in ` +
+            '__A3GAME_GAME__.input.actionBindings or keyBindings, or use explicit keys/taps/mouse',
+          );
+        }
+        if (resolved.mouse) mouse = true;
+        else if (!keys.includes(resolved.code) && !taps.includes(resolved.code)) taps = [...taps, resolved.code];
+      }
+    }
     if (keys.some((code) => taps.includes(code))) throw new Error(`Action ${index} both holds and taps a key`);
     return {
       id: String(item.id ?? item.name ?? `${source}_${index + 1}`),
       label: String(item.label ?? item.id ?? ''), keys, taps,
-      mouse: Boolean(item.mouse), hold: Boolean(item.hold),
+      mouse, hold: Boolean(item.hold),
       click: typeof item.click === 'string' ? item.click : '',
       seconds: seconds === undefined ? null : Number(seconds), source,
     };
@@ -227,6 +269,13 @@ function safeSnapshot() {
   return copy(globalThis.__A3GAME_GAME__?.getState?.() ?? null);
 }
 
+function matchesInitialState(requested, state) {
+  return state != null && typeof state === 'object' && !Array.isArray(state) &&
+    Object.entries(requested).every(([key, value]) => Object.hasOwn(state, key) && isDeepStrictEqual(state[key], value));
+}
+
+class InitialStateRejected extends Error {}
+
 function validateVideo(metadata, frames, fps, width, height) {
   const stream = metadata.streams?.[0];
   const seconds = Number(stream?.duration ?? metadata.format?.duration);
@@ -257,7 +306,13 @@ async function browserAdvance({ dt, maximum, mode, reviewTime, frame, duration, 
         if (mode === 'overview' && reviewTime !== null) {
           if (typeof globalThis.__A3GAME_REVIEW__ === 'function') globalThis.__A3GAME_REVIEW__({ mode, time: reviewTime, frame, dt, duration });
           host.renderer.render(host.scene, host.camera);
-        } else if (dt === 0) host.renderer.render(host.scene, host.camera);
+        } else {
+          // Always paint the current state before capture. A game may also
+          // render inside tick(), but the recorder cannot rely on that: it
+          // screenshots the compositor, and without a paint here a take with
+          // no input (no dt advance) captures a cleared buffer.
+          host.renderer.render(host.scene, host.camera);
+        }
         requestAnimationFrame(() => { clearTimeout(timer); resolve(); });
       } catch (error) { clearTimeout(timer); reject(error); }
     });
@@ -292,6 +347,10 @@ async function selfTest() {
     assert.equal(normalize([{ seconds: 1 }], 'plan', 3, 20).targetFrames, 60);
     assert.throws(() => normalize([{ seconds: 0.001 }], 'plan', 1, 20), /shorter than one frame/);
     assert.throws(() => normalize([{ keys: ['KeyW'], taps: ['KeyW'] }], 'plan', 1, 20), /both holds and taps/);
+    const mousePlan = normalize([{ action: 'fire', seconds: 0.5 }], 'plan', 1, 20, false,
+      { fire: { name: 'fire', code: null, mouse: true, declared: true } });
+    assert.equal(mousePlan.actions[0].mouse, true);
+    assert.deepEqual(mousePlan.actions[0].taps, []);
   });
   test('look off preserves camera; pan is explicit and validated', () => {
     assert.equal(lookMode('off', 'pointerlock'), 'off');
@@ -373,11 +432,12 @@ async function selfTest() {
     assert.equal(lookCalls, 1);
     for (const time of [0, 4.5, 9, 14, 60, 3600]) await browserAdvance({ ...frame, look: 'pan', reviewTime: time });
     console.log('ok - browser ticks return no host graph, preserve off, bound long-take pan, and use internal substeps');
+    assert.equal(renders, 8); // one draw after each simulated capture step
     let reviewTime;
     globalThis.__A3GAME_REVIEW__ = ({ time }) => { reviewTime = time; return host; };
     assert.equal(await browserAdvance({ ...frame, dt: 0, mode: 'overview', reviewTime: 0 }), undefined);
     assert.equal(reviewTime, 0);
-    assert.equal(renders, 1);
+    assert.equal(renders, 9);
     host.tick = () => { throw new Error('deliberate tick failure'); };
     await assert.rejects(browserAdvance(frame), /deliberate tick failure/);
     console.log('ok - overview hook return is not serialized and tick errors reject instead of hanging');
@@ -500,6 +560,42 @@ async function main(args) {
     } else {
     await page.waitForTimeout(3_000);
     failOnPageErrors();
+    // Apply requested initial conditions through the game's own test hook and
+    // record exactly what it confirmed. A game without the hook is reported as
+    // "not applied" so a caller cannot mistake a plan for a state change.
+    const initialRequested = args['initial-state'] && JSON.parse(await readFile(args['initial-state'], 'utf8'));
+    const inputTrace = report.input_trace = [];
+    const confirmReadback = async () => {
+      // Use the game's JSON readback without the video snapshot's truncation.
+      report.initial_observed_state = await page.evaluate(() => {
+        const state = globalThis.__A3GAME_GAME__?.getState?.();
+        return state == null ? null : JSON.parse(JSON.stringify(state));
+      });
+      return matchesInitialState(initialRequested, report.initial_observed_state);
+    };
+    if (initialRequested && Object.keys(initialRequested).length) {
+      report.initial_state_requested = initialRequested;
+      const initialApplied = await page.evaluate((state) => {
+        const game = globalThis.__A3GAME_GAME__;
+        const hook = game?.applyTestState ?? game?.apply_test_state;
+        if (typeof hook !== 'function') {
+          return { applied: false, reason: 'game exposes no applyTestState()' };
+        }
+        const reply = hook.call(game, state) ?? {};
+        return {
+          applied: reply.applied === true,
+          state: reply.state && typeof reply.state === 'object' ? reply.state : {},
+          reason: reply.reason ?? null,
+        };
+      }, initialRequested);
+      report.initial_state_applied = initialApplied;
+      const readbackMatches = await confirmReadback();
+      if (!initialApplied.applied) throw new InitialStateRejected(initialApplied.reason || 'Game rejected initial_state');
+      if (!matchesInitialState(initialRequested, initialApplied.state)) {
+        throw new InitialStateRejected('Game receipt did not match initial_state');
+      }
+      if (!readbackMatches) throw new InitialStateRejected('Game readback did not match initial_state');
+    }
     let discovered = { source: 'overview', actions: [], look: 'off', warmup: 0, sustained: [] };
     if (mode === 'gameplay') {
       if (args['action-plan']) {
@@ -520,14 +616,34 @@ async function main(args) {
     for (const item of sustained) if (!item.code) throw new Error(`Cannot hold "${item.name}": no keyboard binding`);
     const sustainedCodes = [...new Set(sustained.map((item) => item.code))];
     report.sustained = sustainedCodes;
-    const plan = normalize(discovered.actions, discovered.source, duration, FPS, allowPartial);
+    // Resolve every planned action name through the game's bindings before
+    // normalizing, so an undeclared action fails here instead of silently
+    // producing zero input.
+    const plannedNames = [...new Set((discovered.actions ?? [])
+      .map((item) => item?.action)
+      .filter((name) => typeof name === 'string' && name && name !== 'wait'))];
+    const resolution = {};
+    if (plannedNames.length) {
+      for (const item of await page.evaluate(RESOLVE_PLAN, plannedNames)) resolution[item.name] = item;
+    }
+    let plan;
+    try {
+      plan = normalize(discovered.actions, discovered.source, duration, FPS, allowPartial, resolution);
+    } catch (error) {
+      report.rejection = String(error.message || error);
+      throw error;
+    }
     report.actions = plan.actions;
     report.target_frames = plan.targetFrames;
     report.plan_frames = plan.planFrames;
     report.partial_plan = plan.partial;
     if (plan.partial) report.warnings.push('Explicit partial-plan probe: see unexecuted_actions for omitted frames');
     for (const action of report.actions) {
-      if (action.taps.some((code) => sustainedCodes.includes(code))) throw new Error(`Action ${action.id} taps a sustained key`);
+      if (action.taps.some((code) => sustainedCodes.includes(code))) {
+        throw new Error(
+          `Action ${action.id} taps a sustained key; use 'hold' only for sustained movement/key actions (not tap actions like attack/jump)`
+        );
+      }
     }
     const maximum = Math.min(1 / 60, runtime.maxDelta > 0 ? runtime.maxDelta : 1 / 60,
       runtime.fixedStep > 0 ? runtime.fixedStep : 1 / 60);
@@ -543,19 +659,29 @@ async function main(args) {
       failOnPageErrors();
     };
 
+    let activeAction = null;
+    function trace(input) {
+      inputTrace.push({ plan_index: activeAction, frame: report.frames,
+        time_seconds: report.simulated_seconds, ...input });
+    }
+    async function keyEvent(key, phase) {
+      await page.keyboard[phase](key);
+      trace({ device: 'keyboard', key, phase });
+    }
     async function setKeys(wanted) {
       const target = new Set([...wanted, ...sustainedCodes]);
       for (const key of [...held]) {
-        if (!target.has(key)) { await page.keyboard.up(key); held.delete(key); }
+        if (!target.has(key)) { await keyEvent(key, 'up'); held.delete(key); }
       }
       for (const key of target) {
-        if (!held.has(key)) { await page.keyboard.down(key); held.add(key); }
+        if (!held.has(key)) { await keyEvent(key, 'down'); held.add(key); }
       }
     }
     const setMouse = async (down) => {
       if (mouseDown === down) return;
       await page.evaluate((isDown) => {
-        const element = globalThis.__A3GAME_GAME__.host.container;
+        const host = globalThis.__A3GAME_GAME__?.host;
+        const element = host?.container ?? host?.renderer?.domElement ?? document.body;
         const rect = element.getBoundingClientRect();
         element.dispatchEvent(new PointerEvent(isDown ? 'pointerdown' : 'pointerup', {
           bubbles: true, button: 0, buttons: isDown ? 1 : 0, isPrimary: true,
@@ -563,6 +689,7 @@ async function main(args) {
         }));
       }, down);
       mouseDown = down;
+      trace({ device: 'pointer', phase: down ? 'down' : 'up' });
     };
     async function advance(dt, reviewTime = null) {
       failOnPageErrors();
@@ -579,6 +706,9 @@ async function main(args) {
     await advance(0, 0);
     report.init = path.join(outputDir, 'init.png');
     await screenshot(report.init);
+    if (report.initial_state_applied && !await confirmReadback()) {
+      throw new InitialStateRejected('Game readback did not match initial_state');
+    }
     await setKeys([]);
     const warmupFrames = Math.round(warmup * FPS);
     for (let i = 0; i < warmupFrames; i += 1) await advance(DT);
@@ -587,21 +717,25 @@ async function main(args) {
       if (!action.frames) continue;
       const record = { index, id: action.id, source: action.source, start_frame: report.frames, frames: 0, ok: false };
       report.executed_actions.push(record);
+      activeAction = index;
       try {
-        if (action.click) await page.locator(action.click).first().click({ timeout: 2_000 });
+        if (action.click) {
+          await page.locator(action.click).first().click({ timeout: 2_000 });
+          trace({ device: 'pointer', phase: 'click', selector: action.click });
+        }
         await setKeys(action.keys);
-        for (const key of action.taps) { await page.keyboard.down(key); held.add(key); }
+        for (const key of action.taps) { await keyEvent(key, 'down'); held.add(key); }
         if (action.mouse) await setMouse(true);
         for (let i = 0; i < action.frames; i += 1) {
           await capture();
           record.frames += 1;
           if (i === 0 && !action.hold) {
-            for (const key of action.taps) { await page.keyboard.up(key); held.delete(key); }
+            for (const key of action.taps) { await keyEvent(key, 'up'); held.delete(key); }
             if (action.mouse) await setMouse(false);
           }
         }
         if (action.hold) {
-          for (const key of action.taps) { await page.keyboard.up(key); held.delete(key); }
+          for (const key of action.taps) { await keyEvent(key, 'up'); held.delete(key); }
         }
         if (action.mouse) await setMouse(false);
         record.ok = true;
@@ -629,13 +763,21 @@ async function main(args) {
     failOnPageErrors();
     }
   } catch (error) {
-    report.status = 'failed';
-    report.crash ||= String(error.message || error).slice(0, 1000);
+    if (error instanceof InitialStateRejected) {
+      report.status = 'setup_rejected';
+      report.input_gate_reason = error.message;
+      report.game_state = report.initial_observed_state;
+    } else {
+      report.status = 'failed';
+      report.crash ||= String(error.message || error).slice(0, 1000);
+    }
   } finally {
     if (page) {
       for (const key of held) await page.keyboard.up(key).catch(() => {});
       if (mouseDown) await page.evaluate(() => {
-        globalThis.__A3GAME_GAME__?.host?.container?.dispatchEvent(new PointerEvent('pointerup', {
+        const host = globalThis.__A3GAME_GAME__?.host;
+        const element = host?.container ?? host?.renderer?.domElement ?? document.body;
+        element?.dispatchEvent(new PointerEvent('pointerup', {
           bubbles: true, button: 0, buttons: 0, isPrimary: true, pointerId: 1, pointerType: 'mouse',
         }));
       }).catch(() => {});
@@ -650,7 +792,7 @@ async function main(args) {
     return recorded < action.planned_frames ? [{ id: action.id, index, missing_frames: action.planned_frames - recorded }] : [];
   });
   try {
-    if (!preview) {
+    if (!preview && report.status !== 'setup_rejected') {
     if (!report.frames) throw new Error('No captured frames to encode');
     const video = path.join(outputDir, 'video.mp4');
     const ffmpeg = process.env.A3GAME_PLAYTEST_FFMPEG || process.env.FFMPEG || 'ffmpeg';

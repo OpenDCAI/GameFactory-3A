@@ -1,0 +1,8 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "FriendlyName": "A3 Game Save",
+  "EnabledByDefault": true,
+  "CanContainContent": false,
+  "Modules": [{"Name": "A3GameSave", "Type": "Runtime", "LoadingPhase": "Default"}]
+}

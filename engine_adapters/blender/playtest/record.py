@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import math
 import os
 import re
 import shutil
@@ -29,6 +30,7 @@ from engine_adapters.blender.game import controls  # noqa: E402
 from engine_adapters.blender.game.controls import ScriptedSource  # noqa: E402
 from engine_adapters.blender.game.kernel import Game, script_argv  # noqa: E402
 from engine_adapters.blender.game.recorder import write_report  # noqa: E402
+from engine_adapters.blender.game_entry import game_imports  # noqa: E402
 
 REPORT_SCHEMA = "a3game.playtest_report.v1"
 _HELD = re.compile(
@@ -150,9 +152,9 @@ def to_input_timeline(
     """Map actions onto ``ScriptedSource`` spans."""
     dt = 1.0 / max(1, int(fps))
     spans: list[dict[str, Any]] = []
-    t = 0.0
+    t = dt  # The first simulation tick polls at dt, not at zero.
     for action in actions:
-        seconds = float(action.get("seconds") or dt)
+        seconds = max(1, round(float(action.get("seconds") or dt) * fps)) / fps
         end = t + seconds
         held = [str(k) for k in (action.get("keys") or [])]
         if action.get("mouse") and "LEFTMOUSE" not in held:
@@ -176,20 +178,109 @@ def to_input_timeline(
     return spans
 
 
+class RecordedSource(ScriptedSource):
+    def __init__(self, spans, genre, *, fps):
+        super().__init__(spans, genre, fps=fps)
+        self.trace = []
+
+    def poll(self, t):
+        intent = super().poll(t)
+        self.trace.append({"tick": self._tick(t), "keys": sorted(self.held_at(t)),
+                           "mouse": list(self.mouse_at(t))})
+        return intent
+
+
+def explicit_plan(plan, game, seconds, fps):
+    raw = plan.get("actions", []) if isinstance(plan, dict) else plan
+    if not isinstance(raw, list):
+        raise ValueError("actions must be a list")
+    discovered = discover_actions(game)
+    bindings = {row["id"]: row for row in discovered["actions"]} if discovered["source"] != "fallback" else {}
+    resolved = []
+    for index, row in enumerate(raw):
+        if not isinstance(row, dict):
+            raise ValueError(f"Action {index} must be an object")
+        name = row.get("action", row.get("id", row.get("name", "")))
+        spec = {**bindings.get(name, {}), **row, "id": name}
+        if row.get("key"):
+            spec["keys"] = [row["key"]]
+        for field in ("keys", "taps"):
+            keys = spec.get(field, [])
+            if not isinstance(keys, list) or any(not isinstance(key, str) or not key for key in keys):
+                raise ValueError(f"Action {index} {field} must be a list of key names")
+        if name != "wait" and not (spec.get("keys") or spec.get("taps") or spec.get("mouse")):
+            raise ValueError(f"Action {index} ({name!r}) has no declared input binding")
+        duration = row.get("duration_ms")
+        if duration is not None:
+            spec["duration"] = float(duration) / 1000
+        else:
+            spec["duration"] = float(spec.get("duration", spec.get("seconds", seconds / max(1, len(raw)))))
+        if not math.isfinite(spec["duration"]) or spec["duration"] <= 0:
+            raise ValueError(f"Action {index} has invalid duration")
+        resolved.append(spec)
+    if sum(max(1, round(row["duration"] * fps)) for row in resolved) > max(1, round(seconds * fps)):
+        raise ValueError("Planned actions exceed the recording duration")
+    return resolved
+
+
+def _native_game(module) -> type[Game]:
+    """Adapt native project hooks to the recorder, without a project-side bridge."""
+    class NativeGameAdapter(Game):
+        genre = "fps"
+
+        def build(self):
+            import bpy
+
+            self.state = module.build()
+            self.camera = bpy.context.scene.camera
+            for obj in bpy.context.scene.objects:
+                if obj.type not in {"CAMERA", "LIGHT"}:
+                    self.recorder.track(obj)
+
+        def tick(self):
+            module.tick(self.state, self.source.held_at(self.time))
+
+        def run(self, *, source=None, **kwargs):
+            self.source = source
+            return super().run(source=source, **kwargs)
+
+        def apply_test_state(self, state):
+            apply = getattr(module, "apply_test_state", None)
+            return apply(self.state, state) if callable(apply) else {}
+
+        def get_test_state(self):
+            read = getattr(module, "get_test_state", None)
+            return read(self.state) if callable(read) else {}
+
+        def summary(self):
+            return self.get_test_state()
+
+    return NativeGameAdapter
+
+
 def _load_game_class(path: Path) -> type[Game]:
     spec = importlib.util.spec_from_file_location("a3game_playtest_target", path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot load {path}")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    sys.path.insert(0, str(path.parent))
+    previous = sys.dont_write_bytecode
+    try:
+        sys.dont_write_bytecode = True
+        with game_imports(path):
+            spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
     found = [
         obj for obj in vars(module).values()
         if isinstance(obj, type) and issubclass(obj, Game) and obj is not Game
     ]
-    if not found:
-        raise RuntimeError(f"{path} defines no kernel.Game subclass")
-    return found[-1]
+    if found:
+        return found[-1]
+    if all(callable(getattr(module, name, None)) for name in ("build", "tick")):
+        return _native_game(module)
+    raise RuntimeError(f"{path} defines neither native build/tick hooks nor a kernel.Game subclass")
 
 
 def _encode_frames(video: Path, frames_dir: Path, fps: int, ffmpeg: str | None) -> int:
@@ -275,6 +366,7 @@ def main(argv: list[str] | None = None) -> int:
         "game_state": None,
     }
 
+    source = None
     try:
         game_class = _load_game_class(game_path)
         spec: dict[str, Any] = {}
@@ -293,29 +385,30 @@ def main(argv: list[str] | None = None) -> int:
             parsed = json.loads(plan_path.read_text(encoding="utf-8"))
             discovered = {
                 "source": "plan",
-                "actions": parsed.get("actions", parsed) if isinstance(parsed, dict) else parsed,
+                "actions": explicit_plan(parsed, game, float(args.duration), int(args.fps)),
             }
             report["action_plan"] = str(plan_path)
         else:
             discovered = discover_actions(game)
         report["action_source"] = discovered["source"]
-        report["actions"] = normalize(
-            discovered.get("actions") or [],
-            discovered["source"],
-            float(args.duration),
-        )
+        if args.action_plan:
+            # The explicit plan already fits the simulation's rounded tick budget.
+            # Flooring it against wall-clock seconds can drop a short final action.
+            report["actions"] = [
+                {**action, "seconds": action["duration"], "source": "plan"}
+                for action in discovered["actions"]
+            ]
+        else:
+            report["actions"] = normalize(discovered["actions"], discovered["source"], float(args.duration))
         if discovered["source"] == "fallback":
             report["warnings"].append(
                 "Game published no bindings; recorded a generic keyboard smoke plan."
             )
-        if not report["actions"]:
-            raise RuntimeError("No actions to record")
-
-        source = ScriptedSource(
+        source = RecordedSource(
             to_input_timeline(
                 report["actions"],
                 fps=int(args.fps),
-                look=genre in {"fps", "rpg"},
+                look=not args.action_plan and genre in {"fps", "rpg"},
             ),
             genre or "fps",
             fps=int(args.fps),
@@ -327,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
             source=source,
         )
         ticks = int(game_report.get("ticks") or game.frame or 0)
-        report["frames"] = ticks
+        report["simulated_ticks"] = ticks
         report["recorded_seconds"] = round(ticks / max(1, int(args.fps)), 2)
         report["game_state"] = {
             "ok": game_report.get("ok"),
@@ -336,18 +429,22 @@ def main(argv: list[str] | None = None) -> int:
             "metrics": game_report.get("metrics") or {},
             "event_counts": game_report.get("event_counts") or {},
             "problems": game_report.get("problems") or [],
+            "events": [row["kind"] for row in game.events],
         }
+        observed = getattr(game, "get_test_state", None)
+        if callable(observed):
+            report["game_state"].update(observed())
+        report["initial_state_applied"] = game.initial_state_applied
         report["warnings"].extend(str(w) for w in (game_report.get("warnings") or []))
 
         fps = max(1, int(args.fps))
+        start = 1
         for action in report["actions"]:
             steps = max(1, round(float(action["seconds"]) * fps))
-            report["executed_actions"].append({
-                "id": action["id"],
-                "source": action["source"],
-                "frames": steps,
-                "ok": True,
-            })
+            actual = sum(start <= row["tick"] < start + steps for row in source.trace)
+            report["executed_actions"].append({"id": action["id"], "source": action["source"],
+                                                "frames": actual, "ok": actual == steps})
+            start += steps
 
         artifacts = game_report.get("artifacts") or {}
         video = artifacts.get("video")
@@ -379,20 +476,20 @@ def main(argv: list[str] | None = None) -> int:
             if not report.get("video"):
                 report["warnings"].append("Recorder produced no video.mp4")
 
-        report["status"] = "completed" if report["frames"] > 0 else "failed"
+        report["status"] = "simulated" if args.no_render else "completed" if (report["frames"] > 0 or report["video"]) else "failed"
     except Exception as exc:  # noqa: BLE001 - reported, never raised
         report["crash"] = str(exc).split("\n")[0][:200]
-        report["status"] = "failed" if not report["frames"] else "completed"
+        report["status"] = "failed"
         if report["executed_actions"]:
             report["executed_actions"][-1]["ok"] = False
             report["executed_actions"][-1]["error"] = report["crash"]
         report["warnings"].append(f"{type(exc).__name__}: {exc}")
     finally:
+        if source is not None:
+            report["input_trace"] = source.trace
         write_report(report_path, report)
 
-    if os.environ.get("AAAGF_BLENDER_EXIT_ON_DONE"):
-        raise SystemExit(0 if report.get("status") == "completed" else 1)
-    return 0 if report.get("status") == "completed" else 1
+    return 0 if report.get("status") in {"completed", "simulated"} else 1
 
 
 if __name__ == "__main__":

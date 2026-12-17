@@ -1,176 +1,90 @@
-"""Host-side blender playtest: launch ``record.py`` and read ``report.json``."""
-
-from __future__ import annotations
+"""Launch the bpy recorder and return the take's evidence and assertions."""
 
 import json
+import math
 from pathlib import Path
-from typing import Any
 
-from .._internal.transport import BlenderToolchain
-from ..config import BlenderClientConfig
-from ..contracts import BlenderOperationResult
-
-_RECORDER = Path(__file__).with_name("record.py")
-_OPERATION = "playtest.record"
-_REPO_ROOT = Path(__file__).resolve().parents[3]
+from ...common import shared
+from ...common.playtest import evaluate, state_confirmed
+from .. import native
 
 
-class BlenderPlaytestClient:
-    """Discover actions on a ``game.py`` and record the take."""
+RECORDER = Path(__file__).with_name("record.py")
 
-    def __init__(self, config: BlenderClientConfig) -> None:
-        self._config = config
-        self._toolchain = BlenderToolchain(config)
 
-    def record(
-        self,
-        *,
-        output_dir: str | Path,
-        action_plan: str | Path | None = None,
-        blender: str | Path | None = None,
-        ffmpeg: str | Path | None = None,
-        spec: str | Path | None = None,
-        duration: float = 12.0,
-        fps: int = 20,
-        width: int = 640,
-        height: int = 360,
-        samples: int = 8,
-        device: str = "CPU",
-        timeout: float = 900.0,
-        dry_run: bool = False,
-        no_render: bool = False,
-    ) -> dict[str, Any]:
-        """Write ``frames/``, ``video.mp4`` and ``report.json`` into ``output_dir``."""
-        project_dir = self._config.project_dir
-        project_file = self._config.project_file
-        if project_dir is None or project_file is None or not project_file.is_file():
-            return self._fail(
-                "project_path must resolve to a project containing game.py"
-            )
-        if not _RECORDER.is_file():
-            return self._fail(f"Playtest recorder is missing: {_RECORDER}")
-        if duration <= 0 or fps <= 0 or width <= 0 or height <= 0:
-            return self._fail("duration, fps, width, and height must be positive")
-
-        out = Path(output_dir).expanduser().resolve(strict=False)
-        plan = self._resolve(action_plan)
-        spec_path = self._resolve(spec)
-        binary = self._resolve(blender) or self._config.blender_executable
-        encoder = self._resolve(ffmpeg)
-
-        if plan is not None and not plan.is_file():
-            return self._fail(f"action_plan does not exist: {plan}")
-        if spec_path is not None and not spec_path.is_file():
-            return self._fail(f"spec does not exist: {spec_path}")
-        if binary is not None and not binary.is_file():
-            return self._fail(f"blender executable does not exist: {binary}")
-
-        report_path = out / "report.json"
-        arguments = [
-            "--game", str(project_file),
-            "--output-dir", str(out),
-            "--duration", str(float(duration)),
-            "--fps", str(int(fps)),
-            "--width", str(int(width)),
-            "--height", str(int(height)),
-            "--samples", str(int(samples)),
-            "--device", str(device),
-        ]
-        for flag, value in (
-            ("--action-plan", plan),
-            ("--spec", spec_path),
-            ("--ffmpeg", encoder),
-        ):
-            if value is not None:
-                arguments.extend([flag, str(value)])
-        if no_render:
-            arguments.append("--no-render")
-
-        environment: dict[str, str] = {
-            "AAAGF_BLENDER_EXIT_ON_DONE": "1",
-            "GAMEFACTORY3A_ROOT": str(_REPO_ROOT),
-        }
-        if encoder is not None:
-            environment["A3GAME_PLAYTEST_FFMPEG"] = str(encoder)
-
-        payload: dict[str, Any] = {
-            "engine": "blender",
-            "game": str(project_file),
-            "project_dir": str(project_dir),
-            "output_dir": str(out),
-            "report_path": str(report_path),
-            "action_plan": str(plan) if plan else None,
-            "blender": str(binary) if binary else None,
-            "ffmpeg": str(encoder) if encoder else None,
-            "duration": duration,
-            "fps": fps,
-            "viewport": {"width": width, "height": height},
-            "samples": samples,
-            "device": device,
-            "no_render": no_render,
-            "environment": environment,
-            "dry_run": dry_run,
-        }
-        if dry_run:
-            return BlenderOperationResult.success(_OPERATION, payload=payload).to_dict()
-
-        out.mkdir(parents=True, exist_ok=True)
-        try:
-            command = self._toolchain.run_script(
-                _RECORDER,
-                cwd=project_dir,
-                extra_args=arguments,
-                timeout=timeout,
-                environment=environment,
-                blender=binary,
-            )
-        except Exception as exc:  # noqa: BLE001 - reported, never raised
-            return self._fail(f"{type(exc).__name__}: {exc}", payload)
-        payload["command"] = command.to_dict()
-
-        report: dict[str, Any] | None = None
-        if report_path.is_file():
-            try:
-                report = json.loads(report_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
-                return self._fail(f"Invalid playtest report: {exc}", payload)
-        payload["report"] = report
-
-        if report is None:
-            reason = (
-                "Recorder timed out before writing a report"
-                if command.timed_out
-                else "Recorder produced no report.json"
-            )
-            return self._fail(reason, payload)
-        # Keep a partial take if the renderer died late.
-        if not report.get("frames"):
-            return self._fail(
-                report.get("error") or report.get("crash") or "Recorder captured no frames",
-                payload,
-            )
-
-        artifacts = [
-            {"type": "playtest_report", "path": str(report_path)},
-        ]
-        frames_dir = out / "frames"
-        if frames_dir.is_dir() and any(frames_dir.iterdir()):
-            artifacts.append({"type": "playtest_frames", "path": str(frames_dir)})
-        if report.get("video"):
-            artifacts.append({"type": "playtest_video", "path": str(report["video"])})
-        return BlenderOperationResult.success(
-            _OPERATION,
-            artifacts=artifacts,
-            warnings=[str(item) for item in report.get("warnings", [])],
-            payload=payload,
-        ).to_dict()
-
-    @staticmethod
-    def _resolve(value: str | Path | None) -> Path | None:
-        return Path(value).expanduser().resolve(strict=False) if value else None
-
-    @staticmethod
-    def _fail(message: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
-        return BlenderOperationResult.failure(
-            _OPERATION, message, payload=payload
-        ).to_dict()
+def playtest(path: str, scenario: dict | None = None, output_dir: str = "",
+             main_scene: str = "", duration: float = 12, fps: int = 20,
+             width: int = 640, height: int = 360, timeout: float = 1800,
+             dry_run: bool = False, url: str = "", blender: str = "", ffmpeg: str = "",
+             spec: dict | None = None, samples: int = 8, device: str = "CPU",
+             no_render: bool = False) -> dict:
+    root = native.project_root(path)
+    scenario = {} if scenario is None else scenario
+    if not isinstance(scenario, dict):
+        raise ValueError("scenario must be an object")
+    initial = scenario.get("initial_state", {})
+    assertions = scenario.get("assertions", [])
+    if not isinstance(initial, dict) or not isinstance(assertions, list):
+        raise ValueError("initial_state must be an object and assertions an array")
+    if not math.isfinite(duration) or duration <= 0 or min(fps, width, height, samples) <= 0:
+        raise ValueError("duration, fps, width, height and samples must be positive")
+    game = (root / (main_scene or "game.py")).resolve()
+    if not game.is_relative_to(root) or not game.is_file() or game.suffix.lower() != ".py":
+        raise ValueError("main_scene must name a Python game entry point in the project")
+    evidence = shared.evidence_dir(root, "playtest", output_dir)
+    spec_path = evidence / "spec.json"
+    settings = {**(spec or {}), "playtest_initial_state": initial}
+    if "seed" in scenario:
+        settings["seed"] = scenario["seed"]
+    spec_path.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    executable = native.blender(blender)
+    arguments = [str(executable or blender or "blender"), "--background", "--python-exit-code", "1",
+                 "--python", str(RECORDER), "--", "--game", str(game), "--output-dir", str(evidence),
+                 "--spec", str(spec_path), "--fps", str(fps), "--duration", str(duration),
+                 "--width", str(width), "--height", str(height), "--samples", str(samples),
+                 "--device", device]
+    if "actions" in scenario:
+        plan_path = evidence / "plan.json"
+        plan_path.write_text(json.dumps({"actions": scenario["actions"]}, indent=2), encoding="utf-8")
+        arguments.extend(["--action-plan", str(plan_path)])
+    if no_render:
+        arguments.append("--no-render")
+    if ffmpeg:
+        arguments.extend(["--ffmpeg", ffmpeg])
+    common = {"output_dir": str(evidence), "spec": str(spec_path), "command": arguments,
+              "requested_actions": scenario.get("actions"), "initial_state_requested": initial}
+    if dry_run:
+        return {**common, "ok": True, "mode": "dry_run", "dry_run": True,
+                "playtest_result": "inconclusive", "artifacts": [], "diagnostics": []}
+    if executable is None:
+        return {**common, "ok": False, "not_verified": True, "mode": "record",
+                "error": "Blender executable was not found; set A3GAME_BLENDER",
+                "playtest_result": "not_verified", "artifacts": [], "diagnostics": []}
+    result = shared.execute(arguments, cwd=root, log=evidence / "record.log", timeout=timeout)
+    report_path = evidence / "report.json"
+    if not report_path.is_file():
+        return {**result, **common, "ok": False, "mode": "record",
+                "error": "Blender recorder produced no report; see log",
+                "playtest_result": "execution_error", "report": None, "artifacts": []}
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    complete = result["ok"] and report.get("status") in {"completed", "simulated"}
+    state = report.get("game_state") or {}
+    applied = report.get("initial_state_applied") or {}
+    verdict, rows = evaluate(state, assertions, initial, applied) if complete else ("execution_error", [])
+    if complete and any(not row.get("ok") for row in report["executed_actions"]):
+        verdict = "inconclusive"
+    details = {"playtest_result": verdict, "assertions": rows, "observed_state": state,
+               "initial_state_applied": applied, "initial_state_confirmed": state_confirmed(initial, applied),
+               "actual_inputs": report.get("input_trace", []), "executed_actions": report["executed_actions"]}
+    report.update(details, requested_actions=scenario.get("actions"), initial_state_requested=initial)
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    artifacts = [{"type": "playtest_report", "path": str(report_path)}]
+    for artifact, label in ((evidence / "frames", "playtest_frames"),
+                            (evidence / "video.mp4", "playtest_video"),
+                            (evidence / "session.blend", "playtest_scene")):
+        if artifact.is_file() or artifact.is_dir() and any(artifact.iterdir()):
+            artifacts.append({"type": label, "path": str(artifact)})
+    return {**result, **common, **details, "ok": complete, "mode": "record",
+            "report": report, "report_path": str(report_path), "artifacts": artifacts,
+            "frames": report.get("frames"), "video": report.get("video"),
+            "error": None if complete else report.get("crash") or "Blender did not complete the take"}

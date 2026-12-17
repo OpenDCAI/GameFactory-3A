@@ -52,6 +52,9 @@ class FakeActor:
     def set_actor_scale3d(self, value):
         self.scale = value
 
+    def get_component_by_class(self, _cls):
+        return self.component
+
     def get_components_by_class(self, _cls):
         return [self.component]
 
@@ -59,21 +62,32 @@ class FakeActor:
         self.destroyed = True
 
 
+class FakeNiagaraSystem:
+    def __init__(self, path):
+        self.path = path
+
+    def __eq__(self, other):
+        return other == f"asset:{self.path}" or (isinstance(other, FakeNiagaraSystem) and self.path == other.path)
+
+
 def make_fake_unreal(missing=False):
     component = FakeComponent()
     actor = FakeActor(component)
+    actor_subsystem = SimpleNamespace(
+        spawn_actor_from_class=lambda cls, location, rotation: actor,
+        destroy_actor=lambda target: target.destroy_actor(),
+    )
     api = SimpleNamespace()
     api.NiagaraActor = type("NiagaraActor", (), {})
     api.NiagaraComponent = type("NiagaraComponent", (), {})
+    api.NiagaraSystem = FakeNiagaraSystem
+    api.EditorActorSubsystem = type("EditorActorSubsystem", (), {})
     api.Vector = lambda x, y, z: (x, y, z)
     api.Rotator = lambda **kw: kw
     api.LinearColor = lambda *channels: tuple(channels)
-    api.EditorAssetLibrary = SimpleNamespace(
-        load_asset=lambda path: None if missing else f"asset:{path}"
-    )
-    api.EditorLevelLibrary = SimpleNamespace(
-        spawn_actor_from_class=lambda cls, location, rotation: actor
-    )
+    api.load_asset = lambda path: None if missing else FakeNiagaraSystem(path)
+    api.get_editor_subsystem = lambda _cls: actor_subsystem
+    api.SystemLibrary = SimpleNamespace(is_valid=lambda target: target is not None and not target.destroyed)
     return api, actor, component
 
 
@@ -185,7 +199,7 @@ class TestUnityAndSkillContracts(unittest.TestCase):
         skill_dir = (REPO_ROOT / "agent_skills" / "engine_context" /
                      "create-vfx-effects")
         skill = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("engine_adapters/ue5/vfx/vfx_functions.py", skill)
+        self.assertIn("engine_adapters/ue5/vfx/editor/vfx_functions.py", skill)
         self.assertIn("engine_adapters/unity3d/vfx/Runtime/A3Game_VFX.cs", skill)
         self.assertIn("Reuse Templates First", skill)
         self.assertIn("Require Visual Approval", skill)

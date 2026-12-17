@@ -103,7 +103,8 @@ API context:
 | `godot` | `<REPO_PATH>/agent_skills/engine_context/godot_api.md` | `<REPO_PATH>/engine_adapters/godot/` |
 | `three_js` | `<REPO_PATH>/agent_skills/engine_context/three_js_api.md` | `<REPO_PATH>/engine_adapters/three_js/` |
 
-Use public client APIs and documented launch paths only. Treat engine reference
+Prefer native engine APIs. Public Adapter Clients are optional tools for project
+automation, not imports for generated games. Treat engine reference
 projects as read-only implementation references unless the task explicitly grants
 permission to edit them.
 

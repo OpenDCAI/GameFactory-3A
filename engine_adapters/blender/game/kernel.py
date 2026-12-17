@@ -49,7 +49,13 @@ def _bpy():
 def reset_scene() -> None:
     """Empty the file. `--factory-startup` still ships the default cube."""
     bpy = _bpy()
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    if bpy.app.background:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+    else:
+        # Keep the live window and its event loop. Loading factory settings
+        # during a timer callback discards the context needed by game.build().
+        for obj in list(bpy.data.objects):
+            bpy.data.objects.remove(obj, do_unlink=True)
 
 
 def setup_world(color: Sequence[float] = (0.05, 0.06, 0.09), strength: float = 0.35,
@@ -498,6 +504,9 @@ class Game:
         self.build()
         if self.camera is None:
             raise RuntimeError(f"{type(self).__name__}.build() set no camera")
+        initial_state = self.spec.get("playtest_initial_state", {})
+        apply_state = getattr(self, "apply_test_state", None)
+        self.initial_state_applied = apply_state(initial_state) if initial_state and callable(apply_state) else {}
 
         build_seconds = time.time() - started
 

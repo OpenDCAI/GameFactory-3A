@@ -1,672 +1,285 @@
-"""Stable asset operations for UnityClient v1."""
+"""Import assets and bind them through the Unity Editor bridge.
 
-from __future__ import annotations
+Without a licensed editor the file is placed and reported as ``staged``: that is
+not the same as Unity importing it, loading it, or binding it.
+"""
 
-from typing import Any, Mapping, Sequence
+import json
+import re
+import shutil
+import tarfile
+from pathlib import Path, PurePosixPath
 
-from .._internal.transport.unity_editor import UnityEditorTransport
-from ..config import DEFAULT_IMPORT_ROOT, UnityClientConfig
-from ..contracts import UnityOperationResult
-from ._internal.artifacts import ArtifactRegistry, build_artifact_records
-from ._internal.artifacts.models import normalize_artifact_type, normalize_backend_path
-from ._internal.service import AssetService
-from ._internal.source_resolver import (
-    GeneratedAssetSourceResolver,
-    ResolvedAssetSource,
-)
-from ._internal.unity.dispatcher import UnityImportDispatcher
+from ...common import shared
+from ...common.assets import place, source_file
+from .. import native
+from ..editor_sources import temporary_editor_sources
+
+SUFFIXES = {
+    "model": {".fbx", ".glb", ".gltf", ".obj", ".dae"},
+    "avatar": {".fbx", ".glb", ".gltf"},
+    "prop": {".fbx", ".glb", ".gltf", ".obj"},
+    "static_mesh": {".fbx", ".glb", ".gltf", ".obj"},
+    "weapon": {".fbx", ".glb", ".gltf", ".obj"},
+    "scene": {".fbx", ".glb", ".gltf", ".unity", ".unitypackage"},
+    "environment": {".fbx", ".glb", ".gltf"},
+    "motion": {".fbx", ".anim", ".glb", ".gltf"},
+    "material": {".mat", ".png", ".jpg", ".jpeg", ".tga"},
+    "texture": {".png", ".jpg", ".jpeg", ".tga", ".psd", ".exr"},
+    "audio": {".wav", ".ogg", ".mp3", ".aiff"},
+    "cg_video": {".mp4", ".webm", ".mov"},
+    "font": {".ttf", ".otf"}, "data": {".json", ".csv"}, "vfx": {".vfx", ".prefab"},
+}
+DESTINATIONS = {
+    "model": "Assets/Imported/Models", "avatar": "Assets/Imported/Avatars",
+    "prop": "Assets/Imported/Props", "static_mesh": "Assets/Imported/Props",
+    "weapon": "Assets/Imported/Weapons", "scene": "Assets/Imported/Scenes",
+    "environment": "Assets/Imported/Scenes", "motion": "Assets/Imported/Motions",
+    "material": "Assets/Imported/Materials", "texture": "Assets/Imported/Textures",
+    "audio": "Assets/Imported/Audio", "cg_video": "Assets/Imported/Video",
+    "font": "Assets/Imported/Fonts", "data": "Assets/Imported/Data", "vfx": "Assets/Imported/VFX",
+}
+_ALIASES = {"object": "prop", "animation": "motion", "mesh": "static_mesh", "world": "scene"}
 
 
-class UnityAssetsClient:
-    def __init__(
-        self,
-        config: UnityClientConfig,
-        transport: UnityEditorTransport,
-    ) -> None:
-        self._config = config
-        self._sources = GeneratedAssetSourceResolver()
-        dispatcher = UnityImportDispatcher(transport, config)
-        self._service = AssetService(
-            dispatcher=dispatcher,
-            artifact_registry=ArtifactRegistry(
-                config.artifact_registry_path
-            ),
+def _kind(asset_type: str) -> str:
+    value = str(asset_type or "").strip().lower().replace("-", "_").replace(" ", "_")
+    return _ALIASES.get(value, value)
+
+
+def _run_bridge(root: Path, method: str, extra: list[str], timeout: float) -> dict:
+    editor = native.editor()
+    if editor is None:
+        return native.not_verified(method)
+    evidence = shared.evidence_dir(root, method.lower())
+    log = evidence / f"{method.lower()}.log"
+    with temporary_editor_sources(root):
+        result = native.execute(
+            [str(editor), "-batchmode", "-nographics", "-quit", "-projectPath", str(root),
+             "-logFile", str(log), "-executeMethod", f"A3GameBridge.{method}", *extra],
+            cwd=root, log=log, timeout=timeout,
         )
+    for line in (result["output"] or "").splitlines():
+        if line.startswith("A3GAME_RESULT "):
+            try:
+                payload = json.loads(line[len("A3GAME_RESULT "):])
+            except ValueError:
+                continue
+            if isinstance(payload, dict):
+                return {**result, "result": payload}
+    return {**result, "result": {}}
 
-    def import_asset(
-        self,
-        source: Mapping[str, Any],
-        asset_type: str,
-        *,
-        destination: str = "",
-        options: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        try:
-            resolved = self._resolve_source(source, asset_type)
-        except Exception as exc:
-            return self._source_failure(
-                "assets.import_asset",
-                source,
-                exc,
-            )
-        try:
-            payload = self._service.import_asset(
-                str(resolved.path),
-                asset_type,
-                dst_path=destination,
-                **dict(options or {}),
-            )
-        except Exception as exc:
-            return UnityOperationResult.failure(
-                "assets.import_asset",
-                f"{type(exc).__name__}: {exc}",
-                payload={
-                    "asset_type": asset_type,
-                    "source": resolved.descriptor(),
-                },
-            ).to_dict()
-        result = self._import_result(
-            "assets.import_asset",
-            payload,
-        )
-        result["payload"]["source"] = resolved.descriptor()
-        return result
 
-    def import_batch(
-        self,
-        sources: Sequence[Mapping[str, Any]],
-        *,
-        options: Mapping[str, Any] | None = None,
-        timeout: int | None = None,
-        dry_run: bool = False,
-    ) -> dict[str, Any]:
-        """Import a dependency-ordered asset set in one Unity Editor job.
+def _humanoid_import_error(output: str, filename: str, error: str) -> str:
+    marker = re.escape(f"File '{filename}' ")
+    reason = r"(?:avatar creation failed:|copied Avatar Rig Configuration mis-match[^\n]*)"
+    failure = re.search(rf"^{marker}{reason}[ \t]*\n(?:[ \t]+[^\n]+\n?)+", output, re.MULTILINE)
+    hint = " Retry without humanoid/avatar options to import as a Generic rig."
+    if not failure:
+        return error + hint
+    return error + " (" + " ".join(line.strip() for line in failure[0].splitlines()) + ")" + hint
 
-        Each source is still a canonical generated-output descriptor.  The
-        Editor receives absolute materialized paths only after this client has
-        resolved and validated every descriptor, so this operation cannot
-        silently import files directly from ``test_samples`` or ``asset``.
-        """
-        if isinstance(sources, (str, bytes)) or not sources:
-            return UnityOperationResult.failure(
-                "assets.import_batch",
-                "sources must be a non-empty sequence of descriptors",
-            ).to_dict()
-        entries: list[dict[str, Any]] = []
-        resolved_sources: list[ResolvedAssetSource] = []
-        common_options = dict(options or {})
-        try:
-            for source in sources:
-                if not isinstance(source, Mapping):
-                    raise TypeError("each batch source must be a descriptor object")
-                descriptor = dict(source)
-                asset_type = str(
-                    descriptor.get("asset_type")
-                    or descriptor.get("type")
-                    or ""
-                ).strip().lower()
-                if asset_type == "environment":
-                    resolve_type = "scene"
-                else:
-                    resolve_type = asset_type
-                if not resolve_type:
-                    raise ValueError("batch source is missing asset_type")
-                resolved = self._resolve_source(
-                    descriptor,
-                    resolve_type,
-                    allow_directory=resolve_type == "scene",
-                )
-                validation = self._service.validate_asset(
-                    str(resolved.path),
-                    resolve_type,
-                    **common_options,
-                )
-                # Unity packages are valid scene inputs even when the generic
-                # validation path only sees a directory after pre-extraction.
-                if not validation.get("ok"):
-                    raise ValueError(
-                        "; ".join(str(item) for item in validation.get("errors") or [])
-                    )
-                src_path = resolved.path
-                package_root = ""
-                pre_extracted = False
-                package_warnings: list[str] = []
-                if src_path.suffix.lower() == ".unitypackage":
-                    (
-                        prepared,
-                        package_warnings,
-                        pre_extracted,
-                    ) = self._service.dispatcher._prepare_unitypackage(src_path)
-                    src_path = prepared
-                    from ._internal.unity.dispatcher import discover_unitypackage_root
-                    package_root = discover_unitypackage_root(resolved.path)
-                name = str(
-                    descriptor.get("name")
-                    or descriptor.get("task_id")
-                    or resolved.path.stem
-                ).strip()
-                destination = str(
-                    descriptor.get("destination")
-                    or common_options.get("destination")
-                    or self._service.default_destination(resolve_type)
-                )
-                entry = {
-                    "asset_type": "scene" if asset_type == "environment" else asset_type,
-                    "src": str(src_path),
-                    "dest": destination,
-                    "name": name,
-                    "skeleton_asset_path": str(
-                        descriptor.get("skeleton")
-                        or descriptor.get("skeleton_asset_path")
-                        or common_options.get("skeleton")
-                        or ""
-                    ),
-                    "package_root": package_root,
-                    "pre_extracted": pre_extracted,
-                    "world_id": str(descriptor.get("world_id") or common_options.get("world_id") or ""),
-                    "project_id": str(descriptor.get("project_id") or common_options.get("project_id") or ""),
-                    "publish": str(bool(descriptor.get("publish", common_options.get("publish", False)))).lower(),
-                    "replace_existing": str(bool(descriptor.get("replace_existing", common_options.get("replace_existing", True)))).lower(),
-                    "usage": str(descriptor.get("usage") or common_options.get("usage") or "Asset"),
-                    "category": str(descriptor.get("category") or common_options.get("category") or ""),
-                }
-                entries.append(entry)
-                resolved_sources.append(resolved)
-                if package_warnings:
-                    entry["client_warnings"] = package_warnings
-        except Exception as exc:
-            return UnityOperationResult.failure(
-                "assets.import_batch",
-                f"{type(exc).__name__}: {exc}",
-            ).to_dict()
 
-        # Keep the dependency contract deterministic even if callers pass an
-        # arbitrary order: avatars/meshes first, then motions, then scenes.
-        order = {"avatar": 0, "weapon": 0, "prop": 0, "static_mesh": 0,
-                 "motion": 1, "scene": 2, "environment": 2}
-        paired = sorted(
-            zip(entries, resolved_sources),
-            key=lambda item: order.get(item[0]["asset_type"], 0),
-        )
-        entries = [item[0] for item in paired]
-        resolved_sources = [item[1] for item in paired]
-        avatar_prefab = next(
-            (
-                f"Assets/Generated/Prefabs/{entry['name']}.prefab"
-                for entry in entries
-                if entry["asset_type"] == "avatar"
-            ),
-            "",
-        )
-        if avatar_prefab:
-            for entry in entries:
-                if entry["asset_type"] == "motion" and not entry.get("skeleton_asset_path"):
-                    entry["skeleton_asset_path"] = avatar_prefab
-        report = self._service.dispatcher._transport.execute_method(
-            "ImportBatch.RunFromCLI",
-            args={"entries": entries},
-            timeout=timeout or self._config.editor_batchmode_timeout,
-            dry_run=dry_run,
-        )
-        if dry_run:
-            return UnityOperationResult.success(
-                "assets.import_batch",
-                artifacts=[
-                    {"type": "unity_asset_batch", "path": "ImportBatch.RunFromCLI", "state": "planned"}
-                ],
-                payload={"entries": entries, "source_count": len(entries)},
-            ).to_dict()
-        if not isinstance(report, dict):
-            return UnityOperationResult.failure(
-                "assets.import_batch",
-                "Unity batch import returned an invalid report",
-            ).to_dict()
-        raw_items = report.get("items") or []
-        artifacts: list[dict[str, Any]] = []
-        item_results: list[dict[str, Any]] = []
-        errors = [str(item) for item in report.get("errors") or []]
-        warnings = [str(item) for item in report.get("warnings") or []]
-        for index, (entry, resolved) in enumerate(zip(entries, resolved_sources)):
-            item = dict(raw_items[index]) if index < len(raw_items) and isinstance(raw_items[index], dict) else {"ok": False, "error": "Unity omitted batch item report"}
-            if entry.get("client_warnings"):
-                warnings.extend(str(value) for value in entry["client_warnings"])
-            imported_paths = [str(value) for value in item.get("importedPaths") or [] if str(value)]
-            result_payload = {
-                "ok": bool(item.get("ok")),
-                "src_path": str(resolved.path),
-                "asset_type": str(entry["asset_type"]),
-                "asset_id": str(resolved.task_id),
-                "dest_path": str(entry["dest"]),
-                "imported_paths": imported_paths,
-                "metadata": {
-                    "batch": True,
-                    "task_id": resolved.task_id,
-                    "task_kind": resolved.task_kind,
-                    "report": item,
-                },
-            }
-            if item.get("runtimePrefabPath"):
-                result_payload["runtimePrefabPath"] = item["runtimePrefabPath"]
-            if item.get("runtimeAnimationClipPath"):
-                result_payload["runtimeAnimationClipPath"] = item["runtimeAnimationClipPath"]
-            records = build_artifact_records(
-                result_payload,
-                backend="unity",
-                category=str(entry.get("category") or ""),
-            ) if item.get("ok") else []
-            if records:
-                self._service.artifacts.upsert_many(records)
-                artifacts.extend(record.to_dict() for record in records)
-            if not item.get("ok"):
-                errors.append(
-                    f"{resolved.task_id}: {item.get('error') or 'batch import failed'}"
-                )
-            item_results.append({
-                "task_id": resolved.task_id,
-                "task_kind": resolved.task_kind,
-                "asset_type": entry["asset_type"],
-                "ok": bool(item.get("ok")),
-                "report": item,
-                "artifacts": [record.to_dict() for record in records],
-            })
-        ok = bool(report.get("ok")) and not errors
-        return UnityOperationResult(
-            operation="assets.import_batch",
-            ok=ok,
-            artifacts=tuple(artifacts),
-            warnings=tuple(dict.fromkeys(warnings)),
-            errors=tuple(dict.fromkeys(errors)),
-            payload={
-                "source_count": len(entries),
-                "succeeded": int(report.get("succeeded") or 0),
-                "failed": int(report.get("failed") or 0),
-                "items": item_results,
-                "entries": entries,
-            },
-        ).to_dict()
+def normalize_humanoid_rig(root: Path, avatar: str, dry_run: bool, timeout: float) -> dict:
+    if not isinstance(avatar, str) or any(c in avatar for c in "\\:\0\r\n"):
+        raise ValueError("avatar must be an Assets/.../Name.fbx resource ID")
+    route = PurePosixPath(avatar)
+    if (route.parts[:1] != ("Assets",) or ".." in route.parts
+            or route.as_posix() != avatar or route.suffix.lower() != ".fbx"):
+        raise ValueError("avatar must be an Assets/.../Name.fbx resource ID")
+    target = root / avatar
+    meta = target.with_suffix(target.suffix + ".meta")
+    if not target.is_file() or target.resolve() != target or not meta.is_file() or meta.is_symlink():
+        raise ValueError(f"Expected an existing FBX and its .meta at {avatar}")
+    if dry_run:
+        return {"ok": True, "dry_run": True, "request": {"avatar": avatar, "preserve_hierarchy": False}}
+    if native.editor() is None:
+        return native.not_verified("normalize_humanoid_rig")
+    result = _run_bridge(root, "NormalizeHumanoidRig", ["-a3gameAsset", avatar], timeout)
+    receipt = result.pop("result", {})
+    if not result["ok"] or receipt.get("ok") is not True:
+        error = receipt.get("error") or "Unity could not normalize the Humanoid Rig; see log"
+        return {**result, "ok": False, "error": _humanoid_import_error(result["output"], target.stem, error)}
+    return {**result, **receipt, "resource_id": avatar,
+            "artifacts": [{"type": "avatar", "path": avatar, "resource_id": avatar}]}
 
-    def import_avatar(
-        self,
-        source: Mapping[str, Any],
-        *,
-        destination: str = "",
-        options: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        return self.import_asset(
-            source,
-            "avatar",
-            destination=destination,
-            options=options,
-        )
 
-    def import_motion(
-        self,
-        source: Mapping[str, Any],
-        *,
-        skeleton: str,
-        destination: str = "",
-        avatar_name: str = "",
-        options: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        if not str(skeleton or "").strip():
-            descriptor = (
-                dict(source)
-                if isinstance(source, Mapping)
-                else {"value": str(source)}
-            )
-            return UnityOperationResult.failure(
-                "assets.import_motion",
-                "skeleton is required for Motion import",
-                payload={"source": descriptor},
-            ).to_dict()
-        resolved_options = dict(options or {})
-        resolved_options["skeleton_asset_path"] = skeleton
-        if avatar_name:
-            resolved_options["avatar_name"] = avatar_name
-        result = self.import_asset(
-            source,
-            "motion",
-            destination=destination,
-            options=resolved_options,
-        )
-        result["operation"] = "assets.import_motion"
-        return result
+def import_asset(path: str, source: str | dict, asset_type: str = "model",
+                 timeout: float = 900, options: dict | None = None) -> dict:
+    root = native.project_root(path)
+    kind = _kind(asset_type)
+    if kind not in SUFFIXES:
+        raise ValueError(f"Unsupported Unity asset type {asset_type!r}; "
+                         f"supported: {', '.join(sorted(SUFFIXES))}")
+    origin = source_file(source, kind)
+    if origin.suffix.lower() not in SUFFIXES[kind]:
+        raise ValueError(f"{kind} accepts {', '.join(sorted(SUFFIXES[kind]))}; "
+                         f"got {origin.suffix or '<none>'}")
 
-    def import_scene(
-        self,
-        source: Mapping[str, Any],
-        *,
-        destination: str = "",
-        options: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        result = self.import_asset(
-            source,
-            "scene",
-            destination=destination,
-            options=options,
-        )
-        result["operation"] = "assets.import_scene"
-        return result
+    if origin.suffix.lower() == ".unitypackage":
+        return _import_package(root, origin, options or {}, timeout)
 
-    def import_prop(
-        self,
-        source: Mapping[str, Any],
-        *,
-        destination: str = "",
-        options: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        result = self.import_asset(
-            source,
-            "prop",
-            destination=destination,
-            options=options,
-        )
-        result["operation"] = "assets.import_prop"
-        return result
+    if kind == "data":
+        shared.validate_tabular_source(origin)
+    dest_candidate = root / DESTINATIONS[kind] / origin.name
+    existed_before = dest_candidate.exists()
+    meta_path = dest_candidate.with_name(dest_candidate.name + ".meta")
+    meta_backup = meta_path.read_bytes() if meta_path.is_file() else None
+    target, placement = place(origin, root / DESTINATIONS[kind], root)
+    meta_path = target.with_name(target.name + ".meta")
+    relative = target.relative_to(root).as_posix()
 
-    def import_weapon(
-        self,
-        source: Mapping[str, Any],
-        *,
-        destination: str = "",
-        options: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        result = self.import_asset(
-            source,
-            "weapon",
-            destination=destination,
-            options=options,
-        )
-        result["operation"] = "assets.import_weapon"
-        return result
+    if native.editor() is None:
+        return {"ok": True, "mode": "staged", "placement": placement, "resource_id": relative,
+                "asset_type": kind, "path": str(target),
+                "not_verified": True,
+                "note": "File placed under Assets/; Unity has not imported or loaded it.",
+                "artifacts": [{"type": kind, "path": relative, "state": "staged",
+                               "resource_id": relative}]}
 
-    def import_material(
-        self,
-        source: Mapping[str, Any],
-        *,
-        destination: str = "",
-        options: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        result = self.import_asset(
-            source,
-            "material",
-            destination=destination,
-            options=options,
-        )
-        result["operation"] = "assets.import_material"
-        return result
+    config = options or {}
+    native_args = ["-a3gameAsset", relative, "-a3gameKind", kind]
+    humanoid = config.get("humanoid") or config.get("avatar")
+    if humanoid:
+        if origin.suffix.lower() != ".fbx" or kind not in {"avatar", "motion"}:
+            raise ValueError("Humanoid import options require an FBX avatar or motion")
+        native_args.extend(["-a3gameHumanoid", "1"])
+        if config.get("avatar"):
+            native_args.extend(["-a3gameAvatar", str(config["avatar"])])
+    result = _run_bridge(root, "Import", native_args, timeout)
+    payload = result.get("result") or {}
+    font_error = None
+    if kind == "font":
+        marker = f"FreeType error: The font {relative} "
+        font_error = next((line.strip() for line in result["output"].splitlines()
+                           if line.strip().startswith(marker)), None)
+    if not result["ok"] or not payload.get("ok") or font_error:
+        # Roll back .meta (and newly placed asset) so a failed humanoid import
+        # never leaves a poisoned .meta that breaks subsequent Generic imports.
+        if not existed_before and placement.get("status") == "copied":
+            target.unlink(missing_ok=True)
+            meta_path.unlink(missing_ok=True)
+        elif meta_backup is not None:
+            meta_path.write_bytes(meta_backup)
+        else:
+            meta_path.unlink(missing_ok=True)
+        error = font_error or payload.get("error") or "Unity import failed; see log"
+        if humanoid and payload.get("error"):
+            error = _humanoid_import_error(result["output"], target.stem, error)
+        diagnostics = list(result.get("diagnostics") or [])
+        if not any(isinstance(row, dict) and row.get("message") == error for row in diagnostics):
+            diagnostics.insert(0, {"severity": "error", "message": error})
+        return {**result, "ok": False, "mode": "native_import", "placement": placement,
+                "artifacts": [], "error": error, "diagnostics": diagnostics}
+    return {**result, "ok": True, "mode": "native_import", "placement": placement,
+            "resource_id": payload.get("asset_path", relative),
+            "asset_type": kind, "type": payload.get("type"), "clips": payload.get("clips", []),
+            "artifacts": [{"type": kind, "path": relative, "state": "imported",
+                           "resource_id": payload.get("asset_path", relative)}]}
 
-    def import_texture(
-        self,
-        source: Mapping[str, Any],
-        *,
-        destination: str = "",
-        options: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        result = self.import_asset(
-            source,
-            "texture",
-            destination=destination,
-            options=options,
-        )
-        result["operation"] = "assets.import_texture"
-        return result
 
-    def import_effect(
-        self,
-        source: Mapping[str, Any],
-        *,
-        destination: str = "",
-        options: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        result = self.import_asset(
-            source,
-            "effect",
-            destination=destination,
-            options=options,
-        )
-        result["operation"] = "assets.import_effect"
-        return result
+def _import_package(root: Path, source: Path, options: dict, timeout: float) -> dict:
+    """Import an asset-only Unity package and identify the scene by its GUID."""
+    if native.editor() is None:
+        return native.not_verified("import_asset") | {"placement": {"status": "not_copied"}}
+    entries: dict[str, tuple[str, bool]] = {}
+    occupied = set()
+    try:
+        with tarfile.open(source, "r:gz") as archive:
+            files = {}
+            for member in archive:
+                if member.isdir() and re.fullmatch(r"[a-fA-F0-9]{32}", member.name):
+                    continue
+                if not member.isfile() or not re.fullmatch(r"[a-fA-F0-9]{32}/(?:pathname|asset|asset.meta|preview.png)", member.name):
+                    raise ValueError(f"Unexpected Unity package entry: {member.name}")
+                if member.name in files:
+                    raise ValueError(f"Duplicate Unity package entry: {member.name}")
+                files[member.name] = member
+            for name, member in files.items():
+                if not name.endswith("/pathname"):
+                    continue
+                guid = name.split("/", 1)[0]
+                with archive.extractfile(member) as stream:
+                    relative = stream.read(4097).decode("utf-8").strip()
+                route = PurePosixPath(relative)
+                if (len(relative) > 4096 or route.parts[:1] != ("Assets",) or len(route.parts) < 2
+                        or relative != route.as_posix() or ".." in route.parts
+                        or any(c in relative for c in "\\:\0\r\n")):
+                    raise ValueError(f"Unity package path must be inside Assets/: {relative!r}")
+                target = root / relative
+                if relative.casefold() in occupied or target != target.resolve():
+                    raise ValueError(f"Duplicate or redirected Unity package path: {relative}")
+                occupied.add(relative.casefold())
+                is_asset = f"{guid}/asset" in files
+                meta = files.get(f"{guid}/asset.meta")
+                if meta is None:
+                    raise ValueError(f"Missing Unity package metadata: {relative}")
+                with archive.extractfile(meta) as stream:
+                    if not re.search(rb"^guid: " + guid.encode() + rb"\r?$", stream.read(65536), re.MULTILINE | re.IGNORECASE):
+                        raise ValueError(f"Unity package GUID mismatch: {relative}")
+                if target.exists() or target.with_name(target.name + ".meta").exists():
+                    raise ValueError(f"Package would replace an existing asset or folder: {relative}")
+                entries[relative] = (guid, is_asset)
+            scenes = [path for path, (_, is_asset) in entries.items() if is_asset and path.endswith(".unity")]
+            entry = options.get("entry_asset", scenes[0] if len(scenes) == 1 else "")
+            if entry not in scenes:
+                raise ValueError(f"Select options.entry_asset from the package scenes: {scenes}")
+            evidence = shared.evidence_dir(root, "package-import")
+            for guid, is_asset in entries.values():
+                folder = evidence / guid
+                folder.mkdir()
+                for filename in (["asset", "asset.meta"] if is_asset else ["asset.meta"]):
+                    with archive.extractfile(files[f"{guid}/{filename}"]) as stream, (folder / filename).open("xb") as output:
+                        shutil.copyfileobj(stream, output)
+    except (tarfile.TarError, UnicodeError) as exc:
+        raise ValueError(f"Invalid Unity package: {source}") from exc
+    manifest = evidence / "package.json"
+    assets = [{"asset_path": path, "guid": guid} for path, (guid, _) in entries.items()]
+    manifest.write_text(json.dumps({"assets": assets}), encoding="utf-8")
+    result = _run_bridge(root, "ImportPackage", ["-a3gamePackageManifest", str(manifest),
+                                               "-a3gameAsset", entry], timeout)
+    payload = result.get("result") or {}
+    if not result["ok"] or not payload.get("ok"):
+        return {**result, "ok": False, "error": payload.get("error") or result.get("error") or "Unity package import failed; see log"}
+    return {**result, "mode": "native_import", "asset_type": "scene", "resource_id": entry,
+            "type": payload.get("type"), "imported_paths": [row["asset_path"] for row in assets],
+            "artifacts": [{"type": "scene", "path": entry, "state": "imported", "resource_id": entry}]}
 
-    def validate(
-        self,
-        source: Mapping[str, Any],
-        asset_type: str,
-        *,
-        destination: str = "",
-        options: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        try:
-            resolved = self._resolve_source(source, asset_type)
-        except Exception as exc:
-            return self._source_failure(
-                "assets.validate",
-                source,
-                exc,
-            )
-        try:
-            validation = self._service.validate_asset(
-                str(resolved.path),
-                asset_type,
-                dst_path=destination,
-                **dict(options or {}),
-            )
-        except Exception as exc:
-            return UnityOperationResult.failure(
-                "assets.validate",
-                f"{type(exc).__name__}: {exc}",
-                payload={
-                    "asset_type": asset_type,
-                    "source": resolved.descriptor(),
-                },
-            ).to_dict()
-        result = UnityOperationResult(
-            operation="assets.validate",
-            ok=validation.get("ok", not validation.get("errors")),
-            warnings=tuple(validation.get("warnings") or []),
-            errors=tuple(validation.get("errors") or []),
-            payload={
-                "asset_type": asset_type,
-                "source": resolved.descriptor(),
-            },
-        )
-        return result.to_dict()
 
-    def resolve_source(
-        self,
-        source: Mapping[str, Any],
-        *,
-        asset_type: str = "",
-    ) -> dict[str, Any]:
-        try:
-            resolved = self._resolve_source(
-                source,
-                asset_type,
-                allow_directory=(
-                    str(asset_type or "").strip().lower() == "scene"
-                    or str(source.get("task_kind") or "").strip()
-                    == "3d_scene"
-                ),
-            )
-        except Exception as exc:
-            return self._source_failure(
-                "assets.resolve_source",
-                source,
-                exc,
-            )
-        return UnityOperationResult.success(
-            "assets.resolve_source",
-            payload={
-                "source": resolved.descriptor(),
-                "path": str(resolved.path),
-                "meta_path": str(resolved.meta_path),
-                "metadata": dict(resolved.metadata),
-            },
-        ).to_dict()
-
-    def list(
-        self,
-        asset_type: str = "",
-        *,
-        root: str = DEFAULT_IMPORT_ROOT,
-    ) -> dict[str, Any]:
-        try:
-            assets = self._service.list_assets(
-                asset_type=asset_type or None,
-                root_path=root,
-            )
-        except Exception as exc:
-            return UnityOperationResult.failure(
-                "assets.list",
-                f"{type(exc).__name__}: {exc}",
-                payload={
-                    "asset_type": asset_type,
-                    "root": root,
-                },
-            ).to_dict()
-        return UnityOperationResult.success(
-            "assets.list",
-            artifacts=[
-                self._query_artifact(asset)
-                for asset in assets
-            ],
-            payload={
-                "asset_type": asset_type,
-                "root": root,
-                "count": len(assets),
-            },
-        ).to_dict()
-
-    def list_registered(
-        self,
-        asset_type: str = "",
-    ) -> dict[str, Any]:
-        records = self._service.artifacts.list(
-            type=asset_type or None,
-            backend="unity",
-        )
-        return UnityOperationResult.success(
-            "assets.list_registered",
-            artifacts=[
-                record.to_dict()
-                for record in records
-            ],
-            payload={
-                "asset_type": asset_type,
-                "count": len(records),
-                "registry_path": str(
-                    self._config.artifact_registry_path
-                ),
-            },
-        ).to_dict()
-
-    def get_metadata(
-        self,
-        artifact_id: str,
-    ) -> dict[str, Any]:
-        record = self._service.artifacts.get(artifact_id)
-        if record is None:
-            return UnityOperationResult.failure(
-                "assets.get_metadata",
-                f"Unknown artifact_id: {artifact_id}",
-            ).to_dict()
-        return UnityOperationResult.success(
-            "assets.get_metadata",
-            artifacts=[record.to_dict()],
-        ).to_dict()
-
-    def _resolve_source(
-        self,
-        source: Mapping[str, Any],
-        asset_type: str,
-        *,
-        allow_directory: bool = False,
-    ) -> ResolvedAssetSource:
-        return self._sources.resolve(
-            source,
-            asset_type=asset_type,
-            allow_directory=allow_directory,
-        )
-
-    @staticmethod
-    def _source_failure(
-        operation: str,
-        source: Any,
-        exc: Exception,
-    ) -> dict[str, Any]:
-        descriptor = (
-            dict(source)
-            if isinstance(source, Mapping)
-            else {"value": str(source)}
-        )
-        return UnityOperationResult.failure(
-            operation,
-            f"{type(exc).__name__}: {exc}",
-            payload={"source": descriptor},
-        ).to_dict()
-
-    @staticmethod
-    def _import_result(
-        operation: str,
-        payload: dict[str, Any],
-    ) -> dict[str, Any]:
-        artifacts = [
-            dict(item)
-            for item in payload.get("artifacts") or []
-            if isinstance(item, dict)
-        ]
-        warnings = [
-            str(item)
-            for item in payload.get("warnings") or []
-        ]
-        errors = [
-            str(item)
-            for item in payload.get("errors") or []
-        ]
-        error = str(payload.get("error") or "").strip()
-        if error and error not in errors:
-            errors.insert(0, error)
-        extra = {
-            key: value
-            for key, value in payload.items()
-            if key not in {
-                "ok",
-                "artifacts",
-                "warnings",
-                "errors",
-            }
-        }
-        return UnityOperationResult(
-            operation=operation,
-            ok=bool(payload.get("ok", not errors)),
-            artifacts=tuple(artifacts),
-            warnings=tuple(warnings),
-            errors=tuple(errors),
-            payload=extra,
-        ).to_dict()
-
-    @staticmethod
-    def _query_artifact(asset: dict[str, Any]) -> dict[str, Any]:
-        path = str(asset.get("path") or "")
-        return {
-            "artifact_id": path,
-            "asset_id": str(
-                asset.get("name")
-                or path.rsplit("/", 1)[-1]
-            ),
-            "type": str(asset.get("type") or ""),
-            "backend": "unity",
-            "backend_class": str(asset.get("class") or ""),
-            "backend_path": path,
-            "metadata": {
-                key: value
-                for key, value in asset.items()
-                if key
-                not in {
-                    "name",
-                    "path",
-                    "type",
-                    "class",
-                }
-            },
-        }
+def bind_asset(path: str, resource_id: str, target: str, kind: str = "",
+               options: dict | None = None, timeout: float = 900) -> dict:
+    root = native.project_root(path)
+    resolved = _kind(kind) if kind else "pbr_material"
+    resolved = "pbr_material" if resolved == "pbr" else resolved
+    if resolved not in {"pbr_material", "motion", "audio", "cg_video"}:
+        raise ValueError(f"Unsupported Unity binding: {resolved}")
+    if not resource_id or not target:
+        raise ValueError("resource_id and target are both required")
+    if native.editor() is None:
+        return {"ok": False, "not_verified": True, "mode": "bridge_required",
+                "error": "Unity binding needs a licensed editor; set A3GAME_UNITY_EXECUTABLE",
+                "artifacts": [], "diagnostics": []}
+    scene, _, object_path = target.partition("::")
+    if not (root / scene).resolve().is_relative_to(root) or not scene.startswith("Assets/") or not scene.endswith(".unity"):
+        raise ValueError("target must be Assets/path.unity or Assets/path.unity::Root/Child")
+    if not resource_id.startswith("Assets/") or not (root / resource_id).resolve().is_relative_to(root):
+        raise ValueError("resource_id must be a project Assets/ path")
+    if resolved != "pbr_material" and not object_path:
+        raise ValueError(f"Unity {resolved} needs a specific target: Assets/path.unity::Root/Child")
+    config = options or {}
+    arguments = ["-a3gameKind", resolved, "-a3gameAsset", resource_id, "-a3gameTarget", scene]
+    if object_path:
+        arguments += ["-a3gameObject", object_path]
+    for key in ("clip", "slot"):
+        if config.get(key):
+            arguments.extend([f"-a3game{key.title()}", str(config[key])])
+    result = _run_bridge(root, "Bind", arguments, timeout)
+    payload = result.get("result") or {}
+    if not result["ok"] or not payload.get("ok"):
+        return {**result, "ok": False, "mode": "native_binding", "artifacts": [],
+                "error": payload.get("error") or "Unity binding failed; see log"}
+    return {**result, "ok": True, "mode": "native_binding", "kind": resolved,
+            "resource_id": resource_id, "target": target, "changed": payload.get("changed"),
+            "confirmed": payload.get("confirmed"),
+            "bound_guid": payload.get("bound_guid"),
+            "artifacts": [{"type": "unity_scene", "path": scene, "state": "bound"}]}

@@ -1,0 +1,6 @@
+{
+  "smoke": "/Game/NiagaraExamples/FX_Smoke/NS_Smoke_Plume",
+  "fire": "/Game/NiagaraExamples/FX_Misc/NS_Fire",
+  "explosion": "/Game/NiagaraExamples/FX_Explosions/NS_Explosion_Small",
+  "dust": "/Game/NiagaraExamples/FX_Explosions/NS_Dirt_Explosion_Small"
+}

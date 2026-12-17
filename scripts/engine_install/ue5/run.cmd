@@ -1,10 +1,6 @@
 @echo off
 setlocal EnableExtensions
-for %%I in ("%~dp0..\..") do set "A3GAME_REPO_ROOT=%%~fI"
-set "PYTHONPATH=%A3GAME_REPO_ROOT%;%PYTHONPATH%"
-if defined A3GAME_PYTHON (
-  "%A3GAME_PYTHON%" -m engine_adapters.ue5.cli run %*
-) else (
-  python -m engine_adapters.ue5.cli run %*
-)
+for %%I in ("%~dp0..\..\..") do set "PYTHONPATH=%%~fI;%PYTHONPATH%"
+if not defined A3GAME_PYTHON set "A3GAME_PYTHON=python"
+"%A3GAME_PYTHON%" -m engine_adapters.cli ue5 run %*
 exit /b %ERRORLEVEL%

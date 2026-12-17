@@ -1,33 +1,19 @@
-# Unreal Scripts
+# Unreal Engine launchers
 
-These launchers are thin wrappers around the public `UEClient(api_version="v1")`
-API.
-
-This directory intentionally contains only Windows/Linux launchers and this
-README. Python implementation lives in `engine_adapters/ue5/cli.py`:
-
-```text
-scripts/ue/*.cmd or *.sh -> engine_adapters.ue5.cli -> UEClient
-```
+These commands use `python -m engine_adapters.cli ue5`. Set `A3GAME_PYTHON`
+to select the interpreter and `A3GAME_UE_ROOT` to the engine installation.
+The equivalent `.sh` scripts accept the same arguments on macOS and Linux.
 
 ```powershell
-scripts\ue\create_project.cmd `
-  --ue-root D:\UE\UE_5.4 `
-  --project-path D:\Projects\GeneratedGame
-
-scripts\ue\import_asset.cmd `
-  --ue-root D:\UE\UE_5.4 `
-  --project D:\Projects\GeneratedGame\GeneratedGame.uproject `
-  --game-id gameA_cyberpunk_shooter `
-  --task-id cyberpunk_sword_001 `
-  --type prop `
-  --artifact-key glb_path
-
-scripts\ue\run.cmd `
-  --ue-root D:\UE\UE_5.4 `
-  --project D:\Projects\GeneratedGame\GeneratedGame.uproject `
-  --map /Game/Maps/Arena
+$env:A3GAME_UE_ROOT = "D:\UE\UE_5.4"
+$project = "D:\Projects\SampleGame"
+scripts\engine_install\ue5\create_project.cmd --project $project
+python -m engine_adapters.cli ue5 build --project $project
+scripts\engine_install\ue5\import_asset.cmd --project $project --source D:\Assets\music.wav --type audio
+scripts\engine_install\ue5\run.cmd --project $project
 ```
 
-Asset import accepts repository task identities, not arbitrary source paths.
-Platform gateway and browser serving are not started by these scripts.
+Compile the Editor module before listing or importing assets. For an
+existing level, pass `--map /Game/Maps/Arena` to the run command.
+Use `--args-file` for additional MCP options and `--dry-run` to check a request.
+See the [UE5 reference](../../../agent_skills/engine_context/ue5_api.md).

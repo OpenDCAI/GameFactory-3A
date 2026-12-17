@@ -9,8 +9,11 @@ _ALIASES = {
     "ue": "ue5",
     "unreal": "ue5",
     "unreal_engine": "ue5",
+    "unity": "unity3d",
     "godot4": "godot",
     "godot_engine": "godot",
+    "three": "three_js",
+    "threejs": "three_js",
 }
 
 

@@ -1,0 +1,10 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "FriendlyName": "A3 Composite Font Editor Helper",
+  "EnabledByDefault": false,
+  "CanContainContent": false,
+  "Modules": [
+    { "Name": "A3CompositeFont", "Type": "Editor", "LoadingPhase": "Default" }
+  ]
+}

@@ -276,7 +276,7 @@ def make_operator(game, source, *, on_quit=None, session=None):
                 # A shooter needs the pointer out of the way and unbounded, so
                 # the cursor is hidden and warped back to centre every tick.
                 context.window.cursor_modal_set("NONE")
-            print(f"[play] {game.genre} running at {game.fps} Hz — ESC to quit")
+            print(f"[play] {game.genre} running at {game.fps} Hz — ESC to quit", flush=True)
             return {"RUNNING_MODAL"}
 
         def _recentre(self, context) -> None:

@@ -1,4 +1,4 @@
-"""Stable public entry point for the Unity3D engine adapter."""
+"""unity3d."""
 
 from .unity_client import UnityClient
 

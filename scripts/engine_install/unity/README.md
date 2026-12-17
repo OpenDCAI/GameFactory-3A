@@ -1,144 +1,63 @@
-# Unity CLI Scripts
+# Unity launchers
 
-Thin wrappers around `engine_adapters.unity3d.cli` (the `a3game-unity` CLI).
+These scripts forward to `python -m engine_adapters.cli unity3d`. Run the
+examples from the checkout root. The scripts also work from other directories
+when invoked by absolute path. Use the matching `.cmd` on Windows.
 
-## Project Path Contract
+Set `A3GAME_PYTHON` to override the interpreter. Set `A3GAME_UNITY_EXECUTABLE`
+or pass `--unity-root` with the path to the Editor executable. Use the project
+directory containing `Assets/`, `Packages/` and `ProjectSettings/` for every call.
 
-The Agent owns project selection. It must pass the exact Unity project root
-produced by the pipeline, for example:
-
-```text
-test_data/outputs/<game_id>/<run_id>/pipeline/<task_id>/unity_project/<ProjectName>
-```
-
-`<ProjectName>` is the directory that directly contains `Assets/`, `Packages/`,
-and `ProjectSettings/`. Do not pass `pipeline/`, `unity_project/`, or the
-project's `Assets/` directory. The scripts do not discover, guess, join, or
-rewrite this path, and they do not copy source assets themselves. All asset
-and generated-code inputs must be canonical benchmark descriptors resolved by
-`UnityClient`.
-
-For a complete run, use the same project path for every command and keep one
-Editor lifecycle:
-
-```text
-Agent selects generated project root
-        -> UnityClient/project.create (only for a new empty project)
-        -> UnityClient/runtime.launch_editor(project root)
-        -> UnityClient.generate_game (one GenerateGame job)
-        -> UnityClient runtime/session/observe
-```
-
-Prefer `generate-game` for a full game. Use `import-batch` only for an asset
-import-only operation. Do not invoke `import-asset` once per asset when a
-batch can be submitted; that would create separate Editor jobs and can start
-separate Unity licensing processes. The scripts are command launchers only;
-the public `UnityClient` and the Unity Editor own project creation, importing,
-compilation, build, Play Mode, and runtime behavior.
-
-## Commands
-
-### generate-game
-
-For a complete generated game, provide one JSON job containing canonical
-output descriptors and the generated scene specification:
+## Native project
 
 ```bash
-scripts/engine_install/unity/generate_game.sh \
-    --unity-root /path/to/Unity \
-    --project /path/to/generated/pipeline/fps_pipeline_001/unity_project/MyGame \
-    --job-file /path/to/generated_game.json
+project=/absolute/path/MyGame
+scripts/engine_install/unity/create_project.sh --project "$project"
+python -m engine_adapters.cli unity3d build --project "$project"
+scripts/engine_install/unity/run.sh --project "$project"
 ```
 
-`UnityClient.generate_game()` writes a project-local manifest under
-`Library/GameFactory3A/jobs/`. One Unity Editor session then performs the
-Unity-native operations in order: install finalized mechanic/UI assemblies,
-import avatars/weapons/motions/scenes through `AssetDatabase`, compose the
-scene, refresh and compile scripts, run `BuildPipeline`, and optionally enter
-Play Mode. This avoids launching one Unity process per stage.
+New projects include a default scene in Build Settings. Reopening an
+existing project preserves its settings. To include glTFast on creation,
+pass `--args '{"install_dependencies":true}'`. The run process stays attached
+until the Editor exits or you press Ctrl-C.
 
-The job must use descriptors that resolve through canonical
-`test_data/outputs/<game_id>/<run_id>/...` metadata. Raw paths from
-`test_samples` or `asset/` are not accepted by the public client.
-
-### create-project
+## Import
 
 ```bash
-scripts/engine_install/unity/create_project.sh \
-    --unity-root /path/to/Unity \
-    --project-path /path/to/generated/pipeline/fps_pipeline_001/unity_project/MyGame \
-    --dry-run
+scripts/engine_install/unity/import_asset.sh --project "$project" \
+  --source /absolute/path/avatar.fbx --type avatar --dry-run
+scripts/engine_install/unity/import_asset.sh --project "$project" \
+  --game-id gameA --run-id run_001 --task-kind motion --task-id walk \
+  --artifact-key retargeted_fbx_path --type motion
+scripts/engine_install/unity/import_asset.sh import-batch \
+  --project "$project" --batch-file /absolute/path/assets.json
 ```
 
-### import-asset
+The batch accepts an ordered array of `{"path": ..., "kind": ...}` entries.
+A path may be an absolute file or a pipeline descriptor. Each entry may include
+`options`. The client preflights the batch before importing and stops at the
+first failure. Earlier successful imports remain in the project.
+
+## Project jobs
 
 ```bash
-scripts/engine_install/unity/import_asset.sh \
-    --unity-root /path/to/Unity \
-    --project /path/to/generated/pipeline/fps_pipeline_001/unity_project/MyGame \
-    --game-id my_game \
-    --run-id run_001 \
-    --task-kind 3d_object \
-    --task-id task_001 \
-    --artifact-key model_path \
-    --type prop \
-    --dry-run
+scripts/engine_install/unity/generate_game.sh --project "$project" \
+  --job-file /absolute/path/job.json
 ```
 
-Asset import accepts repository task identities (game-id/task-id), not
-arbitrary source paths. `--artifact-key` is required when the task's
-`meta.json` contains more than one non-empty `*_path` field. Remove
-`--dry-run` to execute the Unity import. See
-`agent_skills/engine_context/unity3d_api.md` for the full contract.
-
-### run
-
-```bash
-scripts/engine_install/unity/run.sh \
-    --unity-root /path/to/Unity \
-    --project /path/to/generated/pipeline/fps_pipeline_001/unity_project/MyGame \
-    --scene Assets/Scenes/Main.unity \
-    --dry-run
-```
-
-Remove `--dry-run` to launch the Editor. This one-shot wrapper does not provide
-a stop command; programmatic launch/stop must reuse one `UnityClient` instance.
-
-### import-batch
-
-To import all prepared assets with one Unity Editor startup, create a JSON
-array of canonical descriptors (the same fields accepted by `import-asset`):
+A V2 job runs project creation or adoption, optional ordered imports, then
+a build. For example, use this job for a compile check with one audio asset.
 
 ```json
-[
-  {"game_id":"gameB_fps_test","run_id":"run_001","task_kind":"3d_object","task_id":"player_char","asset_type":"avatar"},
-  {"game_id":"gameB_fps_test","run_id":"run_001","task_kind":"motion","task_id":"jogging","asset_type":"motion","skeleton":"Assets/Generated/Prefabs/player_char.prefab"}
-]
+{
+  "create": {"install_framework": false},
+  "assets": [{"path": "/absolute/path/music.wav", "kind": "audio"}],
+  "build": {"mode": "check"}
+}
 ```
 
-Then run:
-
-```bash
-scripts/engine_install/unity/import_asset.sh import-batch \
-    --unity-root /path/to/Unity \
-    --project /path/to/generated/pipeline/fps_pipeline_001/unity_project/MyGame \
-    --batch-file /path/to/assets.json
-```
-
-The client resolves every descriptor first, orders avatars/meshes before
-motions and scenes, runs `ImportBatch.RunFromCLI` once, and returns one report
-per task. The shell wrapper remains a thin command launcher.
-
-On Windows, use the corresponding `.cmd` files with the same arguments.
-
-## Environment
-
-| Variable | Purpose |
-|----------|---------|
-| `A3GAME_PYTHON` | Override Python interpreter |
-
-The wrappers require `--unity-root` and `--project`/`--project-path` explicitly.
-Runtime host and port are selected with `--runtime-host` and `--runtime-port`.
-The broader `UnityClient` Python API can also resolve its documented
-`A3GAME_UNITY_*` environment variables when those values are not passed by a
-caller.
+`create` and `build` take their respective MCP options. The launcher owns
+`project` and `dry_run`. With `--dry-run`, later stages are listed as planned.
+The old scene-composition job format and single-Editor execution are retired.
+Author scenes and gameplay with Unity and launch separately with `run.sh`.

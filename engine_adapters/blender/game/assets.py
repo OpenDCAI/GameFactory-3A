@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import os
 import re
+from hashlib import sha256
 from pathlib import Path
 from typing import NamedTuple, Optional, Sequence
 
@@ -56,7 +57,7 @@ def resolve(reference: str) -> Optional[Path]:
         candidates = [asset_root() / reference[len(LIBRARY_PREFIX):]]
     else:
         path = Path(reference)
-        candidates = [path] if path.is_absolute() else [_REPO_ROOT / path, path]
+        candidates = [path] if path.is_absolute() else [path, _REPO_ROOT / path]
 
     for candidate in candidates:
         if candidate.exists():
@@ -94,21 +95,19 @@ def source(reference: str):
         return None
 
     bpy = _bpy()
-    name = f"aaagf_src_{path.stem}"
+    identity = sha256(os.fsencode(path.resolve())).hexdigest()[:24]
+    name = f"aaagf_src_{identity}"
     existing = bpy.data.collections.get(name)
     if existing is not None:
         return existing
 
-    from ..import_generated.import_mesh import import_file  # noqa: PLC0415
+    from ..assets.import_asset import import_objects  # noqa: PLC0415
 
-    before = set(bpy.data.objects.keys())
     try:
-        imported = import_file(bpy, path)
+        imported = import_objects(path)
     except Exception as exc:                                 # noqa: BLE001
         print(f"[assets] could not import {path.name}: {exc}")
         return None
-    imported = imported or [bpy.data.objects[k] for k in bpy.data.objects.keys()
-                            if k not in before]
     if not imported:
         print(f"[assets] {path.name} imported nothing")
         return None

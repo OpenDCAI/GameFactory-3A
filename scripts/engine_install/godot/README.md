@@ -58,8 +58,7 @@ export A3GAME_GODOT_EXECUTABLE="$PWD/.tools/bin/godot4"
 export A3GAME_GODOT_PROJECT=/projects/MyGame
 python3 -m engine_adapters.godot --project "$A3GAME_GODOT_PROJECT" \
   create-project --name MyGame
-python3 -m engine_adapters.godot --project "$A3GAME_GODOT_PROJECT" \
-  validate-project
+python3 -m engine_adapters.cli godot validate-project --project "$A3GAME_GODOT_PROJECT"
 ```
 
 ## Installer guarantees
@@ -112,17 +111,13 @@ python3 -m engine_adapters.godot --project "$A3GAME_GODOT_PROJECT" launch-game
 On Windows, replace `python3` with `python` or `%A3GAME_PYTHON%`. The JSON file
 passed to `--source-json` is a repository task identity with `game_id`, `run_id`,
 `task_kind`, `task_id`, and optional `artifact_key`; it is not an arbitrary host
-path. For the legacy direct-file compatibility workflow, call
-`scripts/import_generated_asset.py --engine godot` explicitly.
+path.
 
 Builds require a project-owned preset in `export_presets.cfg`:
 
 ```bash
-python3 -m engine_adapters.godot --project "$A3GAME_GODOT_PROJECT" build \
+python3 -m engine_adapters.godot --project "$A3GAME_GODOT_PROJECT" build --mode release \
   --preset "Linux/X11" --output builds/game.x86_64
 ```
 
-Use a new output for the first adapter-managed export. Later replacement is
-allowed only while the signed ownership manifest and existing output content
-still match; altered/unmanaged outputs, linked paths, and protected project
-inputs fail before commit.
+Choose a new output path for each export. The adapter rejects existing destinations. Browser sessions that need to rebuild use a separate temporary directory.

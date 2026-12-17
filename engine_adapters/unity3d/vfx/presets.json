@@ -1,0 +1,6 @@
+{
+  "smoke": "Assets/A3Game/VFX/Presets/Smoke.prefab",
+  "fire": "Assets/A3Game/VFX/Presets/Fire.prefab",
+  "explosion": "Assets/A3Game/VFX/Presets/Explosion.prefab",
+  "dust": "Assets/A3Game/VFX/Presets/Dust.prefab"
+}

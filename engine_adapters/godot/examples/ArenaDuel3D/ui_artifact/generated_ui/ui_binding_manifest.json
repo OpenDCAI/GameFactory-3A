@@ -1,0 +1,37 @@
+{
+  "schema_version": "gamefactory3a.ui_binding_manifest.v1",
+  "ui_module": "ArenaDuelHUD",
+  "mechanic_contract": {
+    "schema_version": "gamefactory3a.mechanic_contract.v1",
+    "contract_version": 1,
+    "gameplay_module": "ArenaDuel",
+    "sha256": "303a4d681e376ec508e868429b33888f2bb1e8e9dc576de6a6c6db8df969227e"
+  },
+  "bindings": {
+    "state": [
+      "match_state",
+      "round_number",
+      "left_hp",
+      "right_hp",
+      "left_score",
+      "right_score",
+      "paused"
+    ],
+    "events": [
+      "fight_started",
+      "round_started",
+      "round_ended"
+    ],
+    "commands": [
+      "start_match",
+      "restart_match",
+      "set_paused"
+    ]
+  },
+  "screens": [
+    "menu",
+    "hud",
+    "pause",
+    "match_end"
+  ]
+}

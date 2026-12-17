@@ -81,7 +81,7 @@ func trigger_animation(event_key: String, trigger_source: String = "gameplay", m
 	return record
 
 func register_vfx(event_key: String, effect_node: Node) -> Dictionary:
-	if event_key.strip_edges() == "" or effect_node == null:
+	if event_key.strip_edges() == "" or not is_instance_valid(effect_node):
 		return {"ok": false, "error": "invalid VFX binding", "event_key": event_key}
 	if not effect_node.has_method("restart") and not effect_node.has_method("play"):
 		return {"ok": false, "error": "VFX node must expose restart() or play()", "event_key": event_key}
@@ -89,8 +89,8 @@ func register_vfx(event_key: String, effect_node: Node) -> Dictionary:
 	return {"ok": true, "event_key": event_key, "kind": "vfx", "node": effect_node.name}
 
 func trigger_vfx(event_key: String, trigger_source: String = "gameplay", metadata: Dictionary = {}) -> Dictionary:
-	var effect_node: Node = _vfx_bindings.get(event_key)
-	var issued := effect_node != null and (effect_node.has_method("restart") or effect_node.has_method("play"))
+	var effect_node = _vfx_bindings.get(event_key)
+	var issued: bool = is_instance_valid(effect_node) and (effect_node.has_method("restart") or effect_node.has_method("play"))
 	if issued:
 		if effect_node.has_method("restart"):
 			effect_node.call("restart")
@@ -101,11 +101,16 @@ func trigger_vfx(event_key: String, trigger_source: String = "gameplay", metadat
 	return record
 
 func stop_vfx(event_key: String) -> Dictionary:
-	var effect_node: Node = _vfx_bindings.get(event_key)
-	if effect_node == null:
-		return {"ok": false, "error": "VFX event is not registered", "event_key": event_key}
-	if effect_node.has_method("stop"):
+	var effect_node = _vfx_bindings.get(event_key)
+	if not is_instance_valid(effect_node):
+		return {"ok": false, "error": "VFX event has no live binding", "event_key": event_key}
+	if effect_node is CPUParticles2D or effect_node is CPUParticles3D or effect_node is GPUParticles2D or effect_node is GPUParticles3D:
+		# Stop emission; already emitted particles expire at their natural lifetime.
+		effect_node.emitting = false
+	elif effect_node.has_method("stop"):
 		effect_node.call("stop")
+	else:
+		return {"ok": false, "error": "VFX node does not support stopping", "event_key": event_key}
 	return {"ok": true, "event_key": event_key, "kind": "vfx"}
 
 func trigger_audio(event_key: String, trigger_source: String = "gameplay", metadata: Dictionary = {}) -> Dictionary:
