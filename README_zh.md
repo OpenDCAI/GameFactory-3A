@@ -37,83 +37,48 @@
 
 ---
 
+<a id="game-demos"></a>
+
 ## 游戏演示
 
-以下是 3AGameFactory 生成的不同美术风格、不同视角游戏的实机操作录屏。
-
-### Unity
-
-对战、FPS 与赛车游戏：对战人物全部由 Meshy 生成，并使用我们自己的 Puppeteer + MoMask 完成绑骨与动作；FPS 的枪械与赛车游戏的车辆由 Hunyuan3D 生成，其人物与动作来自 Mixamo，场景则取自 Unity 资产库。
+### Astra 6.3 新演示
 
 <table>
   <tr>
-    <td width="33%">
-      <video src="https://github.com/user-attachments/assets/5a090980-1b88-4913-a92d-1e7fb6745a91" width="100%" controls muted playsinline>
-      </video>
+    <td width="33%" align="center">
+      <video src="VIDEO_URL_ASTRA63_GAME_DEMO" width="100%" controls muted playsinline></video>
+      <br /><sub>新游戏 demo</sub>
     </td>
-    <td width="33%">
-      <video src="https://github.com/user-attachments/assets/79e33a78-79e0-4373-bec9-853d55a4a38c" width="100%" controls muted playsinline>
-      </video>
+    <td width="33%" align="center">
+      <video src="VIDEO_URL_ASTRA63_AVATAR_MOTION" width="100%" controls muted playsinline></video>
+      <br /><sub>Avatar 组合动作</sub>
     </td>
-    <td width="33%">
-      <video src="https://github.com/user-attachments/assets/4c6b7937-2e3d-4609-b4d2-5f9109a1f9a8" width="100%" controls muted playsinline>
-      </video>
+    <td width="33%" align="center">
+      <video src="VIDEO_URL_ASTRA63_AVATAR_MV" width="100%" controls muted playsinline></video>
+      <br /><sub>Avatar MV</sub>
     </td>
   </tr>
 </table>
 
-### UE5
+### 往期演示（Past videos）
 
-对战、RPG 与 FPS 游戏：对战中我方操控人物，以及 RPG 中的人物、石碑与宝箱由 Meshy 生成，FPS 的枪械由 Hunyuan3D 生成；其余人物与全部动作来自 Mixamo 等开源资产，场景均为开源资产。
-
-<table>
-  <tr>
-    <td width="33%"><video src="https://github.com/user-attachments/assets/c7c0fbfe-cfbc-4a10-b279-c666ae1364da" width="100%" controls muted playsinline></video></td>
-    <td width="33%"><video src="https://github.com/user-attachments/assets/810ced06-7c0e-4e74-a0f5-588c9cad8d1e" width="100%" controls muted playsinline></video></td>
-    <td width="33%"><video src="https://github.com/user-attachments/assets/8f90cc59-548a-4cd9-a3a8-7d8c4e2e412b" width="100%" controls muted playsinline></video></td>
-  </tr>
-</table>
-
-### Godot 4
-
-下方演示由 Meshy 生成的物体与 Godot 原有资产结合构建。
+**调用已有资产**：角色与道具由 Meshy / Hunyuan3D 生成，人物动作来自 Mixamo，场景取自 Unity 资产库与开源资产。从左到右依次为 Unity 对战、UE5 RPG 与 Unity 赛车。
 
 <table>
   <tr>
     <td width="33%">
-      <video src="https://github.com/user-attachments/assets/b02e9b45-aedb-4b62-9e5e-ec5c6534bc6a" width="100%" controls muted playsinline></video>
+      <video src="https://github.com/user-attachments/assets/5a090980-1b88-4913-a92d-1e7fb6745a91" width="100%" controls muted playsinline></video>
     </td>
     <td width="33%">
-      <video src="https://github.com/user-attachments/assets/532c117c-b5b7-4c14-9af2-e198786b93ea" width="100%" controls muted playsinline></video>
+      <video src="https://github.com/user-attachments/assets/810ced06-7c0e-4e74-a0f5-588c9cad8d1e" width="100%" controls muted playsinline></video>
     </td>
     <td width="33%">
-      <video src="https://github.com/user-attachments/assets/c31aeb50-f306-47bf-8cf4-04d1bfab57cf" width="100%" controls muted playsinline></video>
+      <video src="https://github.com/user-attachments/assets/4c6b7937-2e3d-4609-b4d2-5f9109a1f9a8" width="100%" controls muted playsinline></video>
     </td>
   </tr>
 </table>
 
-### Blender
-
-对战与赛车游戏均使用下载的简单资产；探索游戏与 FPS 游戏则由下载的场景贴图与 Meshy 生成的物体实现。
-
-<table>
-  <tr>
-    <td width="33%">
-      <video src="https://github.com/user-attachments/assets/f2341548-e484-40fa-9b03-a63ff9f4eee8" width="100%" controls muted playsinline></video>
-    </td>
-    <td width="33%">
-      <video src="https://github.com/user-attachments/assets/0c686db2-2ae4-4d3e-9aeb-311bf8616267" width="100%" controls muted playsinline></video>
-    </td>
-    <td width="33%">
-      <video src="https://github.com/user-attachments/assets/0ae06144-28f1-459c-b418-10ef1dc59ae4" width="100%" controls muted playsinline></video>
-    </td>
-  </tr>
-</table>
-
-### three.js
-
-下方演示依次展示对战游戏、RPG 探索游戏和赛车游戏：先由 **Claude5-Ops**
-生成可运行版本，再由 **GPT6-Astra** 在其基础上进行更新，以下为更新后的效果。
+**纯 Astra 6 生成**：three.js 对战、RPG 探索与赛车游戏，全部由代码组合资产生成，可与上方 Astra 6.3 新演示对比。
 
 <table>
   <tr>
