@@ -16,8 +16,8 @@ self-contained GLB for three.js.
 | Equipment that must fit a character | Measure the body first, then [fit each piece](composition_examples.md#character-and-garment-motion) to the relevant bone or node. |
 
 If [`suits_code_asset`](../../../operators/gen_3d_object/funcs/code_asset.py)
-returns `ambiguous`, combine approaches where needed. For example, generate
-the body of a car and give each wheel its own node so it can steer and spin.
+reports an `ambiguous` route, consider combining approaches. For example,
+generate a car body and give each wheel its own node so it can steer and spin.
 
 ## Reuse a model
 
@@ -53,19 +53,26 @@ Resolve import errors before review.
 
 ## Generate from a reference
 
-Frame the entire subject against a clean background. For animated characters,
-confirm that the rig supports the required motion.
+Choose a backend in the [object runner](../../../pipeline/assets_gen/gen_3d_object/run.py).
+Follow the [setup guide](../README.md#environment-setup-map) and get
+[approval for the estimated cost](../README.md#paid-cloud-backend-ask-the-user-before-spending),
+including retries, before any paid run.
+
+| Model | `--backend` | When to use it |
+| --- | --- | --- |
+| Tripo | `tripo` | Preferred cloud backend for an image-to-GLB task. |
+| Meshy | `meshy` | Cloud alternative with direct FBX, OBJ and USDZ output. |
+| Hunyuan3D (HY3D) | `hy3d` | Image or text via TokenHub. Only this backend accepts `--prompt`. |
+| Hi3D | `hi3d` | Single image via TokenHub. Ignores `--decimation-target`. |
+| TRELLIS.2 | `trellis2` | Run on a local GPU (the default). |
+
+For image input, frame the whole subject against a clean background. Check that
+character rigs support the intended motion. Install `trimesh` for automatic floor removal.
 
 Set height in metres and choose a role for the triangle and texture budgets.
 [`run_art_plan`](../../../operators/gen_3d_object/operator.py) maps these values
-automatically. For direct JSONL tasks, supply `scale_hint_metres`,
-`decimation_target` and `texture_size` explicitly.
-
-Follow the [setup guide](../README.md#environment-setup-map) and install `trimesh`
-for automatic floor removal. For paid generation, prefer Tripo, then Meshy.
-Get [explicit approval](../README.md#paid-cloud-backend-ask-the-user-before-spending)
-for the estimated cost including retries. The [object runner](../../../pipeline/assets_gen/gen_3d_object/run.py)
-also supports TokenHub and local TRELLIS.2.
+automatically. For JSONL tasks, set `scale_hint_metres` and specify
+`decimation_target` and `texture_size` where supported.
 
 ## Verify in the engine
 
