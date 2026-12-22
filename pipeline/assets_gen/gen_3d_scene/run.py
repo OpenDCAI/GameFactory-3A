@@ -29,6 +29,7 @@ Usage, with RUN=pipeline/assets_gen/gen_3d_scene/run.py:
 
     python $RUN                                  # every task in the default jsonl
     python $RUN --game gameA_cyberpunk_shooter   # one game's scene_tasks.jsonl
+    python $RUN --template basin                  # procedural layout, no model
     python $RUN --frames-dir path/to/frames/     # single demo from frames
     python $RUN --video fly.mp4 --task-id my_scene --run-id auto
 
@@ -57,7 +58,6 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 # ──────────────────────────────────────────────────────────────────────────────
 
-from models.gen_3d_scene.world_play_model import DEFAULT_POSE  # noqa: E402
 from common import paths  # noqa: E402
 
 #: Registered task kind — keys into paths.TASK_* tables.
@@ -163,13 +163,13 @@ def load_sky_model(ckpt: str | None = None, device: str = "cpu"):
 
 
 def make_operator(
-    model,
+    model=None,
     video_model=None,
     sky_model=None,
     output_dir: str | None = None,
     run_id: str = paths.DEFAULT_RUN_ID,
     default_game_id: str | None = None,
-    direct_glb: bool = False,
+    direct_glb: bool | None = None,
 ):
     """
     Build the operator.
@@ -212,6 +212,7 @@ def run_from_jsonl(
         task = {**(defaults or {}), **task}
         source = (
             task.get("video_path") or task.get("frames_dir") or task.get("image_path")
+            or task.get("template") or "placements"
         )
         print(f"[run] game={game_id}  task_id={task.get('task_id', '?')}  source={source}")
         result = generate(task, operator)
@@ -293,44 +294,57 @@ def main():
     parser.add_argument("--sky-threshold", type=float, default=0.5,
                         help="Sky probability above which a pixel is dropped")
     # Single-demo mode
-    parser.add_argument("--video", default=None, help="Path to a single video (demo mode)")
-    parser.add_argument("--frames-dir", default=None, help="Directory of frames (demo mode)")
-    parser.add_argument("--image", default=None,
-                        help="Reference image (demo mode)")
+    demo = parser.add_mutually_exclusive_group()
+    demo.add_argument("--template", help="Build a terrain template without loading models")
+    demo.add_argument("--video", default=None, help="Path to a single video (demo mode)")
+    demo.add_argument("--frames-dir", default=None, help="Directory of frames (demo mode)")
+    demo.add_argument("--image", help="Reference image (demo mode)")
     parser.add_argument("--prompt", default="", help="Scene description (worldplay backend)")
-    parser.add_argument("--pose", default=DEFAULT_POSE,
+    parser.add_argument("--pose",
                         help="Camera trajectory in WorldPlay's action DSL. It also "
                              "sets the clip length: steps + 1 latents, "
                              "latents * 4 - 3 frames, latents a multiple of 4")
     parser.add_argument("--num-frames", type=int, default=8,
                         help="Frames fed to the geometry model")
     parser.add_argument("--task-id", default="demo")
-    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--seed", type=int, help="Defaults to 42 for models or the template seed")
     args = parser.parse_args()
 
     run_id = paths.new_run_id() if args.run_id == "auto" else args.run_id
-    ckpt = resolve_ckpt(args.backend, args.ckpt)
+    single_demo = bool(args.video or args.frames_dir or args.image or args.template)
+    tasks_path = None
+    needs_model = args.template is None
+    if not single_demo:
+        tasks_path = paths.resolve_tasks_path(TASK_KIND, args.tasks, args.game)
+        needs_model = any(
+            task.get("template") is None and task.get("placements") is None
+            for task, _ in paths.iter_tasks(tasks_path, game_filter=args.game)
+        )
 
     direct_glb = args.backend == "hi3d"
-    backend_kwargs = {}
-    if direct_glb:
-        if args.video or args.frames_dir or (args.prompt and not args.image):
-            parser.error("Hi3D requires --image or image-based scene tasks")
-        backend_kwargs = {"resolution": args.hi3d_resolution, "cache_dir": args.cache_dir,
-                          "timeout": args.timeout, "verbose": True}
-    elif args.backend == "worldplay":
-        backend_kwargs = {
-            "worldplay_ckpt": args.worldplay_ckpt,
-            "action_ckpt": args.action_ckpt or ACTION_CKPTS[args.few_step],
-            "repo_path": args.repo_path,
-            "model_type": args.model_type,
-            "offloading": args.offloading,
-            "few_step": args.few_step,
-        }
+    model = video_model = sky_model = None
+    if needs_model:
+        ckpt = resolve_ckpt(args.backend, args.ckpt)
+        backend_kwargs = {}
+        if direct_glb:
+            if args.video or args.frames_dir or (args.prompt and not args.image):
+                parser.error("Hi3D requires --image or image-based scene tasks")
+            backend_kwargs = {"resolution": args.hi3d_resolution, "cache_dir": args.cache_dir,
+                              "timeout": args.timeout, "verbose": True}
+        elif args.backend == "worldplay":
+            backend_kwargs = {
+                "worldplay_ckpt": args.worldplay_ckpt,
+                "action_ckpt": args.action_ckpt or ACTION_CKPTS[args.few_step],
+                "repo_path": args.repo_path,
+                "model_type": args.model_type,
+                "offloading": args.offloading,
+                "few_step": args.few_step,
+            }
 
-    model, video_model = load_model(ckpt, device=args.device, backend=args.backend,
-                                    target_size=args.target_size, **backend_kwargs)
-    sky_model = None if direct_glb or args.no_sky_removal else load_sky_model(args.skyseg_ckpt)
+        model, video_model = load_model(ckpt, device=args.device, backend=args.backend,
+                                        target_size=args.target_size, **backend_kwargs)
+        if not direct_glb and not args.no_sky_removal:
+            sky_model = load_sky_model(args.skyseg_ckpt)
     operator = make_operator(model, video_model=video_model, sky_model=sky_model,
                              output_dir=args.out_dir, run_id=run_id,
                              default_game_id=args.game, direct_glb=direct_glb)
@@ -346,22 +360,26 @@ def main():
         "sky_threshold": args.sky_threshold,
     }
 
-    if args.video or args.frames_dir or args.image:
+    if single_demo:
         # Single demo
-        task = {"task_id": args.task_id, "seed": args.seed, "game_id": args.game,
-                **mesh_options}
-        if args.video:
+        task = {"task_id": args.task_id, "game_id": args.game, **mesh_options}
+        if args.seed is not None:
+            task["seed"] = args.seed
+        if args.template:
+            task["template"] = args.template
+        elif args.video:
             task["video_path"] = args.video
         elif args.frames_dir:
             task["frames_dir"] = args.frames_dir
         else:
-            task.update(image_path=args.image, prompt=args.prompt, pose=args.pose)
+            task.update(image_path=args.image, prompt=args.prompt)
+            if args.pose is not None:
+                task["pose"] = args.pose
         result = generate(task, operator)
         print(f"[run] Done: {result}")
         return
 
     # Batch from jsonl
-    tasks_path = paths.resolve_tasks_path(TASK_KIND, args.tasks, args.game)
     print(f"[run] run_id={run_id}  tasks={paths.rel_to_repo(tasks_path)}")
     results = run_from_jsonl(str(tasks_path), operator, game_filter=args.game,
                              defaults=mesh_options)

@@ -35,7 +35,7 @@ COMMUNITY LICENSE AGREEMENT; see the upstream repository for the full text.
 
    `visual_util.py` held the upstream depth→mesh code (`create_image_mesh`,
    `convert_predictions_to_glb_scene`). It is deliberately **not** vendored —
-   `operators/gen_3d_scene/funcs/postprocess/points_to_mesh.py` replaces it, because the
+   `operators/gen_3d_scene/funcs/pointcloud_to_mesh/points_to_mesh.py` replaces it, because the
    upstream version is what produces the holes described in that file's header.
 
 ## Refreshing from upstream

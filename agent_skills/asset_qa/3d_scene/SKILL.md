@@ -21,8 +21,8 @@ Match the setting, art style, file format and license to the brief. In Scene
 Library, filter by `usage` to find `editable` or `as-is` scenes. The `operator`
 field describes how each asset was made.
 
-- For a scene in the [local catalog](../../../operators/gen_3d_scene/funcs/load/scene_catalog.json),
-  pass its `id` to the [scene importer](../../../operators/gen_3d_scene/funcs/load/scene_assets.py).
+- For a scene in the [local catalog](../../../operators/gen_3d_scene/funcs/placement/scene_catalog.json),
+  pass its `id` to the [scene importer](../../../operators/gen_3d_scene/funcs/placement/scene_assets.py).
   Use `download` for a local copy or `stage` to register a scene GLB in the
   three.js manifest. Entries marked `source` are download-only.
 - For assets outside the local catalog, pin the Scene Library commit. Select a
@@ -41,19 +41,18 @@ the shared mesh intact.
 
 ## Build the ground first
 
-1. Choose a [terrain template](../../../operators/gen_3d_scene/funcs/terrain_code_template/__init__.py)
-   that fits the route. Finish grading before placing props. Use a level deck
-   for a bridge and a gradual slope for a ramp.
-2. Build a greybox with simple shapes for paths, cover and interaction points.
-   Give the player a clear landmark at spawn. Vary the scale of buildings and
-   use walls or vegetation to distinguish routes.
+1. Choose a [terrain template](../../../operators/gen_3d_scene/funcs/code/terrain_code_template/__init__.py)
+   that fits the route. Pass its name as `template` or use `--template` in the runner.
+   Finish grading before placing props.
+2. Block out paths, cover and landmarks. To place local GLBs, provide
+   [`placements`](../../../operators/README.md#3d-task-inputs) with a unique ID, source and position for each prop.
 3. Check each rotated footprint against nearby objects and the ground beneath
-   it. Run [`check_scene`](../../../operators/gen_3d_scene/funcs/terrain_code_edit.py)
+   it. Run [`check_scene`](../../../operators/gen_3d_scene/funcs/code/terrain_code_edit.py)
    and fix overlaps, floating props and duplicate IDs. Reserve a shared
    `group` for parts that intentionally touch.
 4. Once the greybox passes, export it with `write_scene`. Replace blocks with
    [finished props](../3d_object/SKILL.md), keeping the scene returned by each
-   `swap_mesh` call. Scaling is uniform, so check width and depth after fitting
+   [`swap_mesh`](../../../operators/gen_3d_scene/funcs/placement/place_assets.py) call. Scaling is uniform, so check width and depth after fitting
    the height.
 5. Stage textures and rerun `check_scene` after each layout change. When the
    updated scene passes, use `write_scene` to export the final GLB separately
@@ -67,8 +66,9 @@ Pillow installed. Explain the chosen method and its limitations before starting.
 - **Hi3D** produces a single textured mesh. Get [approval for the estimated cost](../README.md#paid-cloud-backend-ask-the-user-before-spending),
   including retries, before using TokenHub. Keep the inputs and cache unchanged
   to resume a task. Add collision, navigation and interactive props separately.
-- **WorldMirror** reconstructs a mesh from video or frames. If only one image is
-  available, use WorldPlay to generate the views first. This requires a local
+- **WorldMirror** reconstructs video or frames. To reuse point maps, pass
+  the model output as `prediction` to the [operator](../../../operators/gen_3d_scene/operator.py).
+  For a flythrough from one image, use WorldPlay. This requires a local
   HY-WorldPlay checkout and HunyuanVideo-1.5 weights. Open skies can distort
   depth. If walls drift, surfaces break or the background stretches, show the
   defect and propose a library scene or a layout built from separate objects.

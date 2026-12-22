@@ -171,17 +171,20 @@ def generate(inp: dict, operator) -> dict:
     return operator.run(inp)
 
 
+def _needs_model(task: dict) -> bool:
+    return all(task.get(key) is None for key in ("asset_path", "spec", "compose"))
+
+
 def run_from_jsonl(tasks_path: str, operator, game_filter: str | None = None) -> list[dict]:
     """Iterate a jsonl file and run each task, optionally restricted to one game."""
     results = []
     for task, game_id in paths.iter_tasks(tasks_path, game_filter=game_filter):
-        # A spec task has no image, so logging one would print '?' for the
-        # only field that identifies what is being built.
-        source = (
-            f"spec={task['spec'].get('subject', '?')!r}"
-            if task.get("spec") is not None
-            else f"image={task.get('image_path', '?')}"
-        )
+        if task.get("spec") is not None:
+            source = f"spec={task['spec'].get('subject', '?')!r}"
+        elif task.get("compose") is not None:
+            source = "compose"
+        else:
+            source = task.get("asset_path") or task.get("image_path") or "prompt"
         print(f"[run] game={game_id}  task_id={task.get('task_id', '?')}  {source}")
         result = generate(task, operator)
         if result.get("glb_path"):
@@ -196,7 +199,7 @@ def run_from_jsonl(tasks_path: str, operator, game_filter: str | None = None) ->
             print(f"       ! {message}")
         # Cloud backends record what the call cost and produced (R9.8).
         call = getattr(getattr(operator, "model", None), "last_call_info", None)
-        if call:
+        if call and _needs_model(task):
             print(f"       → task_id={call.get('task_id')}  "
                   f"credits={call.get('credits')}  tris={call.get('triangles')}  "
                   f"cached={call.get('cached')}")
@@ -237,8 +240,9 @@ def main():
                         choices=["512", "1024", "1024_cascade", "1536_cascade"])
     # Single-demo mode
     demo = parser.add_mutually_exclusive_group()
+    demo.add_argument("--asset-path", help="Load a local GLB without a model")
     demo.add_argument("--image", help="Path to a single image (demo mode)")
-    demo.add_argument("--prompt", help="Text for a single HY3D task (demo mode)")
+    demo.add_argument("--prompt", help="Text input for Tripo, Meshy or HY3D")
     parser.add_argument("--task-id",   default="demo")
     parser.add_argument("--seed",      type=int, default=42)
     parser.add_argument("--decimation-target", type=int, default=None,
@@ -246,37 +250,22 @@ def main():
                              "face_limit (Tripo), target_polycount (Meshy), or face_count (HY3D); "
                              "ignored by Hi3D")
     args = parser.parse_args()
-    if args.prompt is not None and args.backend != "hy3d":
-        parser.error("--prompt requires --backend hy3d")
-    single_demo = bool(args.image) or args.prompt is not None
+    if args.prompt is not None and args.backend not in ("tripo", "meshy", "hy3d"):
+        parser.error("--prompt requires --backend tripo, meshy or hy3d")
+    single_demo = bool(args.image or args.asset_path) or args.prompt is not None
 
     run_id = paths.new_run_id() if args.run_id == "auto" else args.run_id
 
-    # A task file of specs needs no model at all, and loading TRELLIS.2 to
-    # build a crate would demand a GPU the job does not use — on a CPU box it
-    # would fail before reaching the first task. Decided from the tasks
-    # themselves rather than from a flag, so the caller cannot get it wrong.
-    tasks_path = (
-        None if single_demo
-        else paths.resolve_tasks_path(TASK_KIND, args.tasks, args.game)
-    )
-    spec_only = False
-    if tasks_path is not None:
-        tasks = [task for task, _game in paths.iter_tasks(
-            str(tasks_path), game_filter=args.game)]
-        spec_only = bool(tasks) and all(
-            task.get("spec") is not None for task in tasks
+    tasks_path = None
+    needs_model = args.asset_path is None
+    if not single_demo:
+        tasks_path = paths.resolve_tasks_path(TASK_KIND, args.tasks, args.game)
+        needs_model = any(
+            _needs_model(task) for task, _ in paths.iter_tasks(tasks_path, game_filter=args.game)
         )
 
-    if spec_only:
-        # Still true for a spec carrying `mesh` parts. Those read GLBs that
-        # already exist on disk, so the generation they needed happened in an
-        # earlier run and this one is arithmetic over files — the composition
-        # step never calls a model, which is what keeps a 60-part weapon
-        # rebuildable in a second on a machine with no GPU.
-        print("[run] every task carries a spec: no model loaded, no GPU needed")
-        model = None
-    else:
+    model = None
+    if needs_model:
         ckpt = resolve_ckpt(args.backend, args.ckpt)
         backend_kwargs = {}
         if args.backend != "trellis2":
@@ -295,7 +284,9 @@ def main():
 
     if single_demo:
         task = {"task_id": args.task_id, "seed": args.seed, "game_id": args.game}
-        if args.image:
+        if args.asset_path:
+            task["asset_path"] = args.asset_path
+        elif args.image:
             task["image_path"] = args.image
         else:
             task["prompt"] = args.prompt

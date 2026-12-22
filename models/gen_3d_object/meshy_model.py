@@ -109,6 +109,7 @@ class MeshyModel:
     """
 
     PROVIDER = "meshy"
+    supports_text_to_3d = True
 
     def __init__(
         self,
@@ -267,8 +268,7 @@ class MeshyModel:
                    the API's 100-300000 range.
             texture_size: Accepted for signature parity with `Trellis2Model` and
                    **ignored** — Meshy exposes no texture resolution parameter.
-            prompt: Text prompt for text-to-3D. [A4 decision] Same rationale as
-                   `TripoModel`: keeps text-to-3D reachable without a second slot.
+            prompt: Text for an object task without an input image.
             negative_prompt: Sent as `texture_prompt`'s counterpart is absent in
                    the API — rejected explicitly rather than silently dropped.
             image_url: Publicly reachable image URL, used instead of the data URI.

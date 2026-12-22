@@ -153,6 +153,13 @@ class TestHi3D(unittest.TestCase):
         meta = json.loads(glb.with_name("meta.json").read_text())
         self.assertEqual(meta["model_call"]["resolution"], "2048quality")
 
+    def test_injected_scene_model_writes_glb_without_a_video_stage(self):
+        operator = scene_run.make_operator(self.model(), output_dir=str(self.root))
+        result = operator.run({"task_id": "direct", "image": self.image})
+        self.assertEqual(Path(result["glb_path"]).read_bytes(), self.glb)
+        self.assertEqual(result["num_frames"], 0)
+        self.assertIsNone(result["points_path"])
+
     def test_scene_loader_defaults_to_master(self):
         model, video_model = scene_run.load_model("hi3d-3.0", device="cpu", backend="hi3d")
         self.assertEqual(model.resolution, "2048master")

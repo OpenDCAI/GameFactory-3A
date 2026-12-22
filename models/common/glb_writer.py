@@ -35,7 +35,7 @@ formula; what the spec supplies is where it goes and how big it is, which
 a generator cannot be told precisely.
 
 THIS MODULE IS THE SINGLE SOURCE OF TRUTH FOR PART GEOMETRY. The gates in
-`operators/gen_3d_object/funcs/code_asset.py` import `rotated_bounds` from
+`operators/gen_3d_object/funcs/code/code_asset.py` import `rotated_bounds` from
 here rather than computing extents their own way. That is deliberate: a gate
 that measured the spec differently from the writer would pass a mesh that
 was not the mesh being written, which is the same class of silent wrong

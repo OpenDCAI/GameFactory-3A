@@ -15,7 +15,7 @@ self-contained GLB for three.js.
 | An organic shape, such as a face or creature | [Generate the whole form](#generate-from-a-reference) from a complete reference. |
 | Equipment that must fit a character | Measure the body first, then [fit each piece](composition_examples.md#character-and-garment-motion) to the relevant bone or node. |
 
-If [`suits_code_asset`](../../../operators/gen_3d_object/funcs/code_asset.py)
+If [`suits_code_asset`](../../../operators/gen_3d_object/funcs/code/code_asset.py)
 reports an `ambiguous` route, consider combining approaches. For example,
 generate a car body and give each wheel its own node so it can steer and spin.
 
@@ -27,6 +27,8 @@ can have zero clips. Plan [motion or retargeting](../motion/SKILL.md) if needed.
 Follow the [library download steps](../3d_scene/SKILL.md#reusing-and-editing-library-assets)
 and keep required notices, including the license file for Rocketbox characters.
 
+For a local GLB, pass `asset_path` to the [operator](../../../operators/gen_3d_object/operator.py)
+or `--asset-path` to the runner. This copies the original without inference or cleanup.
 For a **registered model**, use [`fetch_asset_pack`](../../../operators/gen_3d_object/funcs/load/asset_pack.py)
 with the selected game and asset IDs. If the built-in entry excludes that game,
 download the individual GLB and import it locally.
@@ -40,7 +42,7 @@ Resolve import errors before review.
 
 1. Start with the [minimal spec](../../../test/test_3d_object_spec.py). Declare
    `units`, `forward` and `height_metres`. Name each part and set its dimensions
-   in metres. Use the [assembly helpers](../../../operators/gen_3d_object/funcs/code_asset_templates/assembly.py)
+   in metres. Use the [assembly helpers](../../../operators/gen_3d_object/funcs/code/code_asset_templates/assembly.py)
    for repeated or mirrored parts.
 2. Use `attach` to align faces and `parent` to inherit movement. For a chest,
    align the lid with the rim and place its pivot at the hinge.
@@ -60,19 +62,17 @@ including retries, before any paid run.
 
 | Model | `--backend` | When to use it |
 | --- | --- | --- |
-| Tripo | `tripo` | Preferred cloud backend for an image-to-GLB task. |
-| Meshy | `meshy` | Cloud alternative with direct FBX, OBJ and USDZ output. |
-| Hunyuan3D (HY3D) | `hy3d` | Image or text via TokenHub. Only this backend accepts `--prompt`. |
+| Tripo | `tripo` | Image or text to GLB. |
+| Meshy | `meshy` | Image or text, with direct FBX, OBJ and USDZ output. |
+| Hunyuan3D (HY3D) | `hy3d` | Image or text via TokenHub. |
 | Hi3D | `hi3d` | Single image via TokenHub. Ignores `--decimation-target`. |
 | TRELLIS.2 | `trellis2` | Run on a local GPU (the default). |
 
 For image input, frame the whole subject against a clean background. Check that
 character rigs support the intended motion. Install `trimesh` for automatic floor removal.
 
-Set height in metres and choose a role for the triangle and texture budgets.
-[`run_art_plan`](../../../operators/gen_3d_object/operator.py) maps these values
-automatically. For JSONL tasks, set `scale_hint_metres` and specify
-`decimation_target` and `texture_size` where supported.
+Set `scale_hint_metres` for import. In JSONL tasks, set `decimation_target` and
+`texture_size` where supported. Use `--prompt` for text-only runs.
 
 ## Verify in the engine
 
@@ -86,7 +86,7 @@ enabled. Then check it at gameplay distance.
 | Ground contact | Check for floating feet or an unintended floor. If cleanup removed a deliberate base, disable `strip_ground_plate` and rerun. |
 | Scale and facing | Compare the model with a known dimension. Move the character or vehicle straight ahead and confirm it faces the direction of travel. |
 | Motion | Check foot contact during a stride, the grip on a held item and the pivot of each moving part. |
-| Performance | Compare the triangle count and texture size with the [role budget](../../../operators/gen_3d_object/funcs/generate/art_plan.py). |
+| Performance | Check triangle count and texture size at the intended viewing distance. |
 
 If a check fails, change the input that caused the defect. For example, reframe
 a cropped concept before generating another mesh. If two attempts fail on a

@@ -36,8 +36,9 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO_ROOT))
 
 from models.common.glb_writer import build_part, rotated_bounds, write_spec_glb  # noqa: E402
-from operators.gen_3d_scene.funcs import terrain_code_edit as te  # noqa: E402
-from operators.gen_3d_scene.funcs.terrain_code_template import (  # noqa: E402
+from operators.gen_3d_scene.funcs.placement import place_assets as placement  # noqa: E402
+from operators.gen_3d_scene.funcs.code import terrain_code_edit as te  # noqa: E402
+from operators.gen_3d_scene.funcs.code.terrain_code_template import (  # noqa: E402
     STAGES,
     TEMPLATES,
     build_scene,
@@ -2654,10 +2655,32 @@ class TestSceneDetail(unittest.TestCase):
     def tearDownClass(cls):
         cls.directory.cleanup()
 
+    def test_place_existing_glb_without_a_model(self):
+        from operators.gen_3d_scene.operator import Gen3DSceneOperator
+
+        operator = Gen3DSceneOperator(output_dir=self.directory.name)
+        result = operator.run({
+            "task_id": "layout",
+            "placements": [{"id": "statue", "source": str(self.MESH), "at": [2, 3]}],
+        })
+        nodes = glb_json(Path(result["glb_path"]))["nodes"]
+        self.assertIn("statue", [node["name"] for node in nodes])
+        self.assertIsNone(result["points_path"])
+
+    def test_placement_preserves_the_original_layout(self):
+        scene = te.Scene("square", props=[te.Prop("wall")])
+        placed = placement.place_assets(scene, [
+            {"id": "statue", "source": self.MESH, "at": (2, 3), "yaw": 90},
+        ])
+        self.assertEqual([p.id for p in scene.props], ["wall"])
+        self.assertEqual([p.id for p in placed.props], ["wall", "statue"])
+        statue = placed.props[-1]
+        self.assertEqual((statue.at, statue.yaw, statue.source), ((2, 3), 90, str(self.MESH)))
+
     def test_detail_swap_keeps_the_position(self):
         scene = TEMPLATES["plains"]()
         target = scene.props[0]
-        swapped = te.swap_mesh(scene, target.id, self.MESH, height=2.0)
+        swapped = placement.swap_mesh(scene, target.id, self.MESH, height=2.0)
         replaced = next(p for p in swapped.props if p.id == target.id)
         self.assertEqual(replaced.at, target.at)
         self.assertEqual(replaced.source, str(self.MESH))
@@ -2667,14 +2690,14 @@ class TestSceneDetail(unittest.TestCase):
         target = scene.props[0].id
         for height in (1.2, 2.5, 4.0):
             with self.subTest(height=height):
-                swapped = te.swap_mesh(scene, target, self.MESH, height=height)
+                swapped = placement.swap_mesh(scene, target, self.MESH, height=height)
                 prop = next(p for p in swapped.props if p.id == target)
                 self.assertAlmostEqual(te.placed_height(prop), height, places=4)
 
     def test_detail_swapped_mesh_rests_on_the_ground(self):
         scene = TEMPLATES["hills"]()
         target = scene.props[0]
-        swapped = te.swap_mesh(scene, target.id, self.MESH, height=3.0)
+        swapped = placement.swap_mesh(scene, target.id, self.MESH, height=3.0)
         prop = next(p for p in swapped.props if p.id == target.id)
         low, high = te.bounds(swapped.terrain, prop)
         self.assertAlmostEqual(low[1], te.ground_height(swapped.terrain, *prop.at),
@@ -2683,10 +2706,10 @@ class TestSceneDetail(unittest.TestCase):
 
     def test_detail_swap_rejects_an_unknown_prop(self):
         with self.assertRaises(KeyError):
-            te.swap_mesh(TEMPLATES["plains"](), "not-a-prop", self.MESH)
+            placement.swap_mesh(TEMPLATES["plains"](), "not-a-prop", self.MESH)
 
     def test_detail_material_swap_applies_everywhere(self):
-        scene = te.swap_material(TEMPLATES["city"](), "wall", [0.2, 0.3, 0.4])
+        scene = placement.swap_material(TEMPLATES["city"](), "wall", [0.2, 0.3, 0.4])
         self.assertEqual(scene.materials["wall"]["baseColor"],
                          [0.2, 0.3, 0.4, 1.0])
 
@@ -2695,14 +2718,14 @@ class TestSceneDetail(unittest.TestCase):
             with self.subTest(template=name):
                 scene = build()
                 used = {scene.terrain.material} | {p.material for p in scene.props}
-                expected = {te.MATERIAL_TEXTURES[m] for m in used
-                            if m in te.MATERIAL_TEXTURES}
-                self.assertEqual(set(te.texture_ids(scene)), expected)
+                expected = {placement.MATERIAL_TEXTURES[m] for m in used
+                            if m in placement.MATERIAL_TEXTURES}
+                self.assertEqual(set(placement.texture_ids(scene)), expected)
 
     def test_detail_summary_counts_generated_parts(self):
         scene = TEMPLATES["plains"]()
         self.assertEqual(te.scene_summary(scene)["generated_parts"], 0)
-        swapped = te.swap_mesh(scene, scene.props[0].id, self.MESH, height=2.0)
+        swapped = placement.swap_mesh(scene, scene.props[0].id, self.MESH, height=2.0)
         self.assertEqual(te.scene_summary(swapped)["generated_parts"], 1)
 
 

@@ -495,6 +495,18 @@ class TestGLBUtils(unittest.TestCase):
 class TestOperatorIntegration(unittest.TestCase):
     """The stubs must drive the real operator, artifacts and all."""
 
+    def test_local_glb_bypasses_inference_and_cleanup(self):
+        from operators.gen_3d_object.operator import Gen3DObjectOperator
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "existing.glb"
+            source.write_bytes(stubs.make_minimal_glb())
+            result = Gen3DObjectOperator(output_dir=directory).run(
+                {"task_id": "copy", "asset_path": source}
+            )
+            self.assertEqual(Path(result["glb_path"]).read_bytes(), source.read_bytes())
+            self.assertNotIn("ground_plate", result)
+
     def test_operator_runs_with_each_stub_backend(self):
         from pipeline.common import paths
 

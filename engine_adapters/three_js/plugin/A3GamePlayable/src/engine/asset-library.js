@@ -565,7 +565,7 @@ export class A3GameAssetLibrary {
    * what makes a scene read as a place rather than a render.
    *
    * The manifest entry may carry a `sun` hint (`{elevation, azimuth}` in
-   * degrees), written by `operators/gen_3d_scene/funcs/scene_assets.py`
+   * degrees), written by `operators/gen_3d_scene/funcs/placement/scene_assets.py`
    * from the HDRI's own sun position. When it does, the host's sun
    * direction is aligned to it, so a `DirectionalLight` placed with
    * `host.getSunPosition()` casts shadows in the direction the reflected

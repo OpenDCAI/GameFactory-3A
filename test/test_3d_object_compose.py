@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 
 from models.common.glb_utils import glb_json_chunk
 from operators.gen_3d_object.operator import Gen3DObjectOperator
-from operators.gen_3d_object.funcs.code_asset_templates.human_template import synth
+from operators.gen_3d_object.funcs.code.code_asset_templates.human_template import synth
 
 OUTPUT_DIR = Path("test_data/outputs/compose_demo")
 USE_DEMO_ASSETS = True

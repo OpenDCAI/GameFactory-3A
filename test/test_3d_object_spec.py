@@ -72,7 +72,7 @@ def spec(parts: list[dict], **overrides) -> dict:
     base["parts"] = parts
     return base
 def failed_gates(candidate: dict) -> list[str]:
-    from operators.gen_3d_object.funcs.code_asset import run_gates, validate_spec
+    from operators.gen_3d_object.funcs.code.code_asset import run_gates, validate_spec
 
     return run_gates(validate_spec(candidate))["failures"]
 
@@ -174,7 +174,7 @@ def _write_textured_fixture(path: Path, png: bytes) -> None:
 
 def test_spec_correction_terminates() -> None:
     print("\nbounded correction loop")
-    from operators.gen_3d_object.funcs.code_asset import correct_spec, validate_spec
+    from operators.gen_3d_object.funcs.code.code_asset import correct_spec, validate_spec
 
     def wrong(height: float = 3.0) -> dict:
         return validate_spec(spec(
@@ -277,7 +277,7 @@ def test_spec_rejects_flat_and_misscaled() -> None:
 
 def test_spec_rejects_malformed() -> None:
     print("\nspec validation")
-    from operators.gen_3d_object.funcs.code_asset import SpecError, validate_spec
+    from operators.gen_3d_object.funcs.code.code_asset import SpecError, validate_spec
 
     def rejects(name: str, candidate: dict, expect: str) -> None:
         try:
@@ -327,7 +327,7 @@ def test_spec_rejects_malformed() -> None:
 
 def test_gate_budget_and_connectivity() -> None:
     print("\nbudget and connectivity")
-    from operators.gen_3d_object.funcs.code_asset import (
+    from operators.gen_3d_object.funcs.code.code_asset import (
         check_connectivity,
         estimate_triangles,
         run_gates,
@@ -393,7 +393,7 @@ def test_gate_budget_matches_writer() -> None:
 
     print("\nthe estimate is the mesh")
     from models.common.glb_writer import build_part
-    from operators.gen_3d_object.funcs.code_asset import estimate_triangles
+    from operators.gen_3d_object.funcs.code.code_asset import estimate_triangles
 
     profiles = {
         "lathe": ((0.5, -0.5), (0.4, 0.0), (0.5, 0.5)),
@@ -505,7 +505,7 @@ def test_gate_open_mesh_warns_only() -> None:
 
     print("\nan unclosed generated part warns but does not block")
     from models.common import glb_writer
-    from operators.gen_3d_object.funcs.code_asset import MESH_KIND, check_windings
+    from operators.gen_3d_object.funcs.code.code_asset import MESH_KIND, check_windings
 
     with tempfile.TemporaryDirectory() as directory:
         fixture = glb_writer.write_spec_glb(
@@ -590,7 +590,7 @@ def test_gate_orientation() -> None:
 
     print("\nthe orientation gate catches a sideways part")
     from models.common.glb_writer import write_spec_glb
-    from operators.gen_3d_object.funcs.code_asset import (
+    from operators.gen_3d_object.funcs.code.code_asset import (
         MESH_KIND, SpecError, check_orientation, validate_spec,
     )
 
@@ -728,7 +728,7 @@ def test_gate_provenance_warns_then_blocks() -> None:
 
     print("\nthe provenance gate reports the trade")
     from models.common.glb_writer import write_spec_glb
-    from operators.gen_3d_object.funcs.code_asset import (
+    from operators.gen_3d_object.funcs.code.code_asset import (
         MESH_KIND, check_provenance, validate_spec,
     )
 
@@ -859,7 +859,7 @@ def test_gate_provenance_warns_then_blocks() -> None:
 def test_glb_output_roundtrip() -> None:
     print("\nGLB output")
     from models.common.glb_utils import glb_json_chunk, glb_summary, is_glb
-    from operators.gen_3d_object.funcs.code_asset import build_code_asset
+    from operators.gen_3d_object.funcs.code.code_asset import build_code_asset
 
     crate = spec(
         [
@@ -974,7 +974,7 @@ def test_geom_primitives_are_sane() -> None:
     # `part_bounds` swapped extents for right angles, which is exact at 90
     # degrees and silently wrong at 30 — so a rotation the spec is allowed to
     # use is what this pins down.
-    from operators.gen_3d_object.funcs.code_asset import part_bounds
+    from operators.gen_3d_object.funcs.code.code_asset import part_bounds
 
     tilted = {
         "id": "t", "kind": "box", "size": (1.0, 0.2, 0.2), "at": (0.0, 0.0, 0.0),
@@ -1051,7 +1051,7 @@ def test_geom_chamfer_keeps_solid_closed() -> None:
 
     print("\na chamfered box is still a solid")
     from models.common.glb_writer import build_part, rotated_bounds
-    from operators.gen_3d_object.funcs.code_asset import (
+    from operators.gen_3d_object.funcs.code.code_asset import (
         MAX_CHAMFER, SpecError, estimate_triangles, validate_spec,
     )
 
@@ -1255,7 +1255,7 @@ def test_geom_open_profile_refused() -> None:
     """
 
     print("\na lathe profile must close on its axis")
-    from operators.gen_3d_object.funcs.code_asset import SpecError, validate_spec
+    from operators.gen_3d_object.funcs.code.code_asset import SpecError, validate_spec
 
     def spec(profile: object) -> dict:
         return {
@@ -1400,7 +1400,7 @@ def test_geom_windings_catches_inverted() -> None:
 
     print("\nthe windings gate catches an inverted part")
     from models.common import glb_writer
-    from operators.gen_3d_object.funcs.code_asset import check_windings
+    from operators.gen_3d_object.funcs.code.code_asset import check_windings
 
     spec = {
         "subject": "turned and boxed part", "units": "metres", "forward": "+z",
@@ -1505,7 +1505,7 @@ def test_mesh_composes_like_primitive() -> None:
     from models.common.glb_writer import (
         build_part, effective_size, rotated_bounds, write_spec_glb,
     )
-    from operators.gen_3d_object.funcs.code_asset import (
+    from operators.gen_3d_object.funcs.code.code_asset import (
         MESH_KIND, SpecError, check_windings, estimate_triangles, run_gates,
         validate_spec,
     )
@@ -1685,14 +1685,14 @@ def test_mesh_mirror_keeps_faces_outward() -> None:
     """
 
     print("\na generated pair that arrived as one hand can be mirrored")
-    from operators.gen_3d_object.funcs.code_asset import (
+    from operators.gen_3d_object.funcs.code.code_asset import (
         SpecError, build_code_asset, validate_spec)
 
     # An asymmetric solid, so a mirror is detectable at all: a wedge whose
     # profile leans one way. A symmetric part would pass either way round.
     wedge = [[-0.05, 0.0], [0.05, 0.0], [0.02, 0.06], [-0.05, 0.03]]
 
-    from operators.gen_3d_object.funcs.code_asset_templates import compose
+    from operators.gen_3d_object.funcs.code.code_asset_templates import compose
 
     def spec_for(mirror):
         part = {"id": "wedge", "kind": "extrude", "size": [1.0, 1.0, 0.04],
@@ -1948,7 +1948,7 @@ def test_mesh_texture_survives() -> None:
 
 def test_route_declines_rather_than_guesses() -> None:
     print("\nrouting — declining is a result")
-    from operators.gen_3d_object.funcs.code_asset import suits_code_asset
+    from operators.gen_3d_object.funcs.code.code_asset import suits_code_asset
 
     crate = suits_code_asset("wooden supply crate")
     check("a crate routes to code", crate["suitable"] and crate["route"] == "code")
@@ -1976,7 +1976,7 @@ def test_route_declines_rather_than_guesses() -> None:
     # so a domain that did not fit them had nowhere to go. What is substituted
     # now is the *judgement*: a strategy says how a subject assembles, and the
     # route follows.
-    from operators.gen_3d_object.funcs.code_asset_templates import routing
+    from operators.gen_3d_object.funcs.code.code_asset_templates import routing
 
     def zorblatt(subject: str, asset_type: str = "prop"):
         if "zorblatt" not in routing.words(subject):
@@ -2014,7 +2014,7 @@ def test_route_declines_rather_than_guesses() -> None:
             reason="a wyrm is a host that its barding is fitted to",
         )
 
-    from operators.gen_3d_object.funcs.code_asset_templates import rigid_template
+    from operators.gen_3d_object.funcs.code.code_asset_templates import rigid_template
 
     barded = suits_code_asset(
         "wyrm with steel plate barding", asset_type="avatar",
@@ -2040,8 +2040,8 @@ def test_route_new_domain_registers() -> None:
     """
 
     print("\na new domain routes without editing the router")
-    from operators.gen_3d_object.funcs.code_asset import suits_code_asset
-    from operators.gen_3d_object.funcs.code_asset_templates import routing
+    from operators.gen_3d_object.funcs.code.code_asset import suits_code_asset
+    from operators.gen_3d_object.funcs.code.code_asset_templates import routing
 
     before = routing.registered()
 
@@ -2144,7 +2144,7 @@ def test_route_wearer_routes_to_generate() -> None:
     """
 
     print("\na wearer routes to generation, their kit does not")
-    from operators.gen_3d_object.funcs.code_asset import suits_code_asset
+    from operators.gen_3d_object.funcs.code.code_asset import suits_code_asset
 
     for subject, asset_type in (
         ("female knight in plate armour", "avatar"),
@@ -2207,7 +2207,7 @@ def test_assembly_attach_solves_faces() -> None:
     """
 
     print("\nattachment solves a surface relationship")
-    from operators.gen_3d_object.funcs.code_asset import part_bounds, validate_spec
+    from operators.gen_3d_object.funcs.code.code_asset import part_bounds, validate_spec
 
     spec = validate_spec({
         "subject": "stacked", "units": "metres", "forward": "+z",
@@ -2301,7 +2301,7 @@ def test_assembly_parent_into_nodes() -> None:
     print("\nnesting survives into the glTF")
     from models.common.glb_utils import glb_json_chunk, read_glb_mesh
     from models.common.glb_writer import write_spec_glb
-    from operators.gen_3d_object.funcs.code_asset import part_bounds, validate_spec
+    from operators.gen_3d_object.funcs.code.code_asset import part_bounds, validate_spec
 
     spec = validate_spec({
         "subject": "nested", "units": "metres", "forward": "+z",
@@ -2444,7 +2444,7 @@ def test_assembly_unresolvable_refused() -> None:
     """
 
     print("\nan unresolvable relation is refused")
-    from operators.gen_3d_object.funcs.code_asset import SpecError, validate_spec
+    from operators.gen_3d_object.funcs.code.code_asset import SpecError, validate_spec
 
     for label, parts in (
         ("a two-part cycle", [
@@ -2498,8 +2498,8 @@ def test_assembly_chain_group_mirror() -> None:
     """
 
     print("\nrigid parts are joined by relation, not by coordinate")
-    from operators.gen_3d_object.funcs.code_asset import build_code_asset
-    from operators.gen_3d_object.funcs.code_asset_templates import assembly, compose
+    from operators.gen_3d_object.funcs.code.code_asset import build_code_asset
+    from operators.gen_3d_object.funcs.code.code_asset_templates import assembly, compose
 
     # --- a rifle: a chain, front to back -----------------------------------
     receiver = {"id": "receiver", "kind": "box", "size": [0.05, 0.09, 0.26],
@@ -2688,11 +2688,11 @@ def test_human_construct_kit_follows_limb() -> None:
     """
 
     print("\na body can be armoured from templates")
-    from operators.gen_3d_object.funcs.code_asset import (
+    from operators.gen_3d_object.funcs.code.code_asset import (
         part_bounds, run_gates, validate_spec,
     )
-    from operators.gen_3d_object.funcs.code_asset_templates import compose
-    from operators.gen_3d_object.funcs.code_asset_templates.human_template import (
+    from operators.gen_3d_object.funcs.code.code_asset_templates import compose
+    from operators.gen_3d_object.funcs.code.code_asset_templates.human_template import (
         humanoid, plate_armour)
 
     body = humanoid.body_parts()
@@ -2829,7 +2829,7 @@ def test_human_measure_foot_and_leg_from_geometry() -> None:
     """
 
     print("\na measurement must measure the body, not the sampling window")
-    from operators.gen_3d_object.funcs.code_asset_templates.human_template import (
+    from operators.gen_3d_object.funcs.code.code_asset_templates.human_template import (
         figure_fit)
 
     bodies = sorted(Path("test_data/outputs").glob(
@@ -2917,11 +2917,11 @@ def test_human_measure_landmarks_from_vertices() -> None:
 
     print("\na figure is measured before it is armoured")
     from models.common.glb_writer import write_spec_glb
-    from operators.gen_3d_object.funcs.code_asset import (
+    from operators.gen_3d_object.funcs.code.code_asset import (
         part_bounds, run_gates, validate_spec,
     )
-    from operators.gen_3d_object.funcs.code_asset_templates import compose
-    from operators.gen_3d_object.funcs.code_asset_templates.human_template import (
+    from operators.gen_3d_object.funcs.code.code_asset_templates import compose
+    from operators.gen_3d_object.funcs.code.code_asset_templates.human_template import (
         armour_fit, figure_fit)
 
     # A crude T-pose: known joint heights, arms out along x.
@@ -3062,7 +3062,7 @@ def test_human_measure_landmarks_from_vertices() -> None:
         # generated mesh with `humanoid.LANDMARKS` puts plates where the body is
         # not. This asserts the overlap so a rename on either side is caught
         # here rather than by a plate hanging in space.
-        from operators.gen_3d_object.funcs.code_asset_templates.human_template import (
+        from operators.gen_3d_object.funcs.code.code_asset_templates.human_template import (
             humanoid)
 
         shared = set(humanoid.LANDMARKS) & set(marks)

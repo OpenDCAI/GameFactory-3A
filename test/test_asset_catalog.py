@@ -9,8 +9,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from operators.gen_3d_object.funcs import asset_pack
-from operators.gen_3d_scene.funcs import scene_assets
+from operators.gen_3d_object.funcs.load import asset_pack
+from operators.gen_3d_scene.funcs.placement import scene_assets
 from operators.hf_asset import DEFAULT_HF_REPO_ID, load_catalog, merge_catalog
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -140,8 +140,8 @@ class SceneCatalogueTests(unittest.TestCase):
             "socket.socket.connect = blocked\n"
             "socket.socket.connect_ex = blocked\n"
             "sys.modules['huggingface_hub'] = None\n"
-            "from operators.gen_3d_scene.funcs import scene_assets\n"
-            "from operators.gen_3d_object.funcs import asset_pack\n"
+            "from operators.gen_3d_scene.funcs.placement import scene_assets\n"
+            "from operators.gen_3d_object.funcs.load import asset_pack\n"
             "print(len(scene_assets.SCENE_ASSETS), len(asset_pack.ASSET_PACK))\n"
         )
         with tempfile.TemporaryDirectory() as elsewhere:

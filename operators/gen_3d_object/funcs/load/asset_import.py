@@ -1,4 +1,4 @@
-"""Hand a 3D artifact to the three.js adapter.
+"""Load an existing GLB or hand a task output to the three.js adapter.
 
 A generated mesh only becomes part of a game once the engine adapter has
 staged it and rewritten the runtime manifest, and that handover has three
@@ -48,6 +48,32 @@ def find_project_file(
     return matches[0] if matches else None
 
 
+def copy_glb(source: Path, target: Path) -> None:
+    """Check the GLB header and copy the original without remeshing."""
+    from models.common.glb_utils import is_glb
+
+    if source.suffix.lower() != ".glb":
+        raise ValueError(f"Expected a .glb file, got {source}")
+    with source.open("rb") as stream:
+        header = stream.read(12)
+    if not is_glb(header) or int.from_bytes(header[8:12], "little") != source.stat().st_size:
+        raise ValueError(f"Invalid GLB header or file length: {source}")
+    if source.resolve() != target.resolve():
+        shutil.copyfile(source, target)
+
+
+def load_object(inp: dict, target: Path) -> tuple[dict, dict]:
+    """Stage a local or previously downloaded GLB without running a model."""
+    source = paths.resolve_input_path(inp["asset_path"])
+    copy_glb(source, target)
+    result = {"glb_path": str(target), "source": "asset"}
+    metadata = {
+        "asset_path": str(source),
+        "verified_by": inp.get("verified_by") or "declared",
+    }
+    return result, metadata
+
+
 def stage_task_output(
     game_id: str,
     task_id: str,
@@ -62,8 +88,7 @@ def stage_task_output(
         game_id, TASK_KIND, task_id, run_id=run_id
     )
     target = task_dir / artifact.name
-    if target.resolve() != artifact.resolve():
-        shutil.copyfile(artifact, target)
+    copy_glb(artifact, target)
     paths.write_task_meta(
         task_dir,
         {

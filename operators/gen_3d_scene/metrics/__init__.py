@@ -5,7 +5,7 @@ Score a generated scene mesh, reading artifacts only.
 
 The metrics are chosen to make mesh continuity measurable rather than a matter
 of eyeballing a viewport. Three of them target the failure modes that
-`funcs/postprocess/points_to_mesh.py` exists to fix:
+`funcs/pointcloud_to_mesh/points_to_mesh.py` exists to fix:
 
   * `boundary_edge_ratio` — share of edges used by exactly one face. Every hole,
     crack and serrated border contributes; a frame's outer rim sets an

@@ -30,6 +30,8 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 
+from operators.gen_3d_object.funcs.model.mesh_cleanup import strip_ground_plate  # noqa: E402
+
 PASSED: list[str] = []
 FAILED: list[str] = []
 
@@ -90,8 +92,6 @@ def _faces(path: Path) -> int:
 
 
 def test_removes_a_floor() -> None:
-    from operators.gen_3d_object.funcs import strip_ground_plate
-
     print("a figure standing on an inferred floor")
     path = _export(_figure(), _sheet(3.0, 0.0))
     before = _faces(path)
@@ -118,8 +118,6 @@ def test_removes_a_floor() -> None:
 
 
 def test_keeps_a_solid_box() -> None:
-    from operators.gen_3d_object.funcs import strip_ground_plate
-
     print("a crate, whose flat bottom is not a floor")
     path = _export(_figure(1.0))
     before = _faces(path)
@@ -140,8 +138,6 @@ def test_keeps_a_solid_box() -> None:
 
 
 def test_refuses_a_flat_object() -> None:
-    from operators.gen_3d_object.funcs import strip_ground_plate
-
     print("a genuinely flat object")
     # A rug or a road sign plate: the whole asset is a thin sheet. It
     # survives because its own top surface reaches above the floor band —
@@ -161,8 +157,6 @@ def test_refuses_a_flat_object() -> None:
 
 
 def test_keeps_a_tabletop() -> None:
-    from operators.gen_3d_object.funcs import strip_ground_plate
-
     print("a thin sheet high up is not a floor")
     # Same geometry as a floor, three quarters of the way up: a tabletop,
     # a canopy, a banner. Height is what distinguishes them.
@@ -180,8 +174,6 @@ def test_keeps_a_tabletop() -> None:
 
 
 def test_survives_nonsense() -> None:
-    from operators.gen_3d_object.funcs import strip_ground_plate
-
     print("bad input is reported, not raised")
     missing = Path(tempfile.mkdtemp(prefix="a3_cleanup_")) / "nope.glb"
     try:
