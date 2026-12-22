@@ -45,9 +45,9 @@ Two optional extras, both additive and off unless asked for:
   * naming an ``asset_id`` in the task hands the finished mesh to the
     three.js adapter — staged, oriented, manifest rewritten;
   * ``run_art_plan(game_id, image_model)`` generates a whole game's
-    recorded art plan (``funcs/art_plan.py``) that way in one call.
+    recorded art plan (``funcs/generate/art_plan.py``) that way in one call.
 
-``funcs/asset_pack.py`` covers the other case: three CC0 models,
+``funcs/load/asset_pack.py`` covers the other case: three CC0 models,
 downloaded and imported in seconds, for when generating is overkill.
 
 A third route skips inference entirely. Passing ``spec`` instead of an
@@ -273,7 +273,7 @@ class Gen3DObjectOperator:
         # scene. Removing it here means every consumer of this task output
         # gets a clean mesh, rather than each game discovering the slab.
         if inp.get("strip_ground_plate", True):
-            from .funcs.mesh_cleanup import strip_ground_plate
+            from .funcs.postprocess.mesh_cleanup import strip_ground_plate
 
             cleanup = strip_ground_plate(glb_path)
             result["ground_plate"] = cleanup
@@ -316,7 +316,7 @@ class Gen3DObjectOperator:
         # names an asset. A generated mesh is not part of a game until the
         # adapter has staged it and recorded which way it faces.
         if inp.get("asset_id") and self.output_dir is None:
-            from .funcs.asset_import import import_asset
+            from .funcs.load.asset_import import import_asset
             result.update(
                 import_asset(
                     game_id,
@@ -472,7 +472,7 @@ class Gen3DObjectOperator:
         # A failed spec is not handed to the engine. An asset that exists
         # gets used, so a gate failure has to stop it becoming an asset.
         if inp.get("asset_id") and self.output_dir is None and report["ok"]:
-            from .funcs.asset_import import import_asset
+            from .funcs.load.asset_import import import_asset
 
             result.update(
                 import_asset(
@@ -524,7 +524,7 @@ class Gen3DObjectOperator:
         """
         Generate a game's recorded art plan and import each asset.
 
-        The plan lives in `funcs/art_plan.py`; it names a subject, an asset
+        The plan lives in `funcs/generate/art_plan.py`; it names a subject, an asset
         type and a **height in metres**, because a mesh normalised into a
         unit box has no size of its own. Concept images come from
         `image_model` unless an entry points at one.
@@ -534,13 +534,13 @@ class Gen3DObjectOperator:
         guess labelled as checked stops anyone checking. Each import leaves
         a review sheet for `agent_skills/asset_qa/`.
         """
-        from .funcs.art_plan import concept_image, plan_for_game
+        from .funcs.generate.art_plan import concept_image, plan_for_game
 
         entries = plan if plan is not None else plan_for_game(game_id)
         if not entries:
             raise ValueError(
                 f"No art plan for {game_id!r}; add one to "
-                "operators/gen_3d_object/funcs/art_plan.py"
+                "operators/gen_3d_object/funcs/generate/art_plan.py"
             )
 
         results: list[dict] = []

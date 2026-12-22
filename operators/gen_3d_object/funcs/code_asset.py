@@ -1063,7 +1063,7 @@ def check_budget(spec: dict[str, Any], *, limit: int | None = None) -> dict[str,
 
     if limit is None:
         try:
-            from .art_plan import BUDGET_BY_ROLE
+            from .generate.art_plan import BUDGET_BY_ROLE
         except ImportError:  # standalone use
             BUDGET_BY_ROLE = {"prop": (20_000, 1024)}
         role = spec.get("asset_type") or "prop"

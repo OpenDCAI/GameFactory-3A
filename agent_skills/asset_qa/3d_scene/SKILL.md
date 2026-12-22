@@ -21,8 +21,8 @@ Match the setting, art style, file format and license to the brief. In Scene
 Library, filter by `usage` to find `editable` or `as-is` scenes. The `operator`
 field describes how each asset was made.
 
-- For a scene in the [local catalog](../../../operators/gen_3d_scene/funcs/scene_catalog.json),
-  pass its `id` to the [scene importer](../../../operators/gen_3d_scene/funcs/scene_assets.py).
+- For a scene in the [local catalog](../../../operators/gen_3d_scene/funcs/load/scene_catalog.json),
+  pass its `id` to the [scene importer](../../../operators/gen_3d_scene/funcs/load/scene_assets.py).
   Use `download` for a local copy or `stage` to register a scene GLB in the
   three.js manifest. Entries marked `source` are download-only.
 - For assets outside the local catalog, pin the Scene Library commit. Select a
@@ -48,7 +48,7 @@ the shared mesh intact.
    Give the player a clear landmark at spawn. Vary the scale of buildings and
    use walls or vegetation to distinguish routes.
 3. Check each rotated footprint against nearby objects and the ground beneath
-   it. Run [`check_scene`](../../../operators/gen_3d_scene/funcs/terrain/validation.py)
+   it. Run [`check_scene`](../../../operators/gen_3d_scene/funcs/terrain_code_edit.py)
    and fix overlaps, floating props and duplicate IDs. Reserve a shared
    `group` for parts that intentionally touch.
 4. Once the greybox passes, export it with `write_scene`. Replace blocks with

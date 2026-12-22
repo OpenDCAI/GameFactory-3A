@@ -1,6 +1,12 @@
-"""Step functions for the 3D object operator."""
+"""3D object steps. Spec construction stays separate from model inference."""
 
-from .art_plan import (
+import sys as _sys
+
+from .generate import art_plan
+from .load import asset_import, asset_pack
+from .postprocess import mesh_cleanup
+
+from .generate.art_plan import (
     DEFAULT_DECIMATION_TARGET,
     DEFAULT_TEXTURE_SIZE,
     GAME_ART_PLANS,
@@ -12,12 +18,12 @@ from .art_plan import (
     neutral_canvas,
     plan_for_game,
 )
-from .asset_import import (
+from .load.asset_import import (
     find_project_file,
     import_asset,
     stage_task_output,
 )
-from .asset_pack import ASSET_PACK, download, fetch_asset_pack
+from .load.asset_pack import ASSET_PACK, download, fetch_asset_pack
 from .code_asset import (
     AXES,
     GATES,
@@ -34,7 +40,7 @@ from .code_asset import (
     suits_code_asset,
     validate_spec,
 )
-from .mesh_cleanup import strip_ground_plate
+from .postprocess.mesh_cleanup import strip_ground_plate
 
 __all__ = [
     "ASSET_PACK",
@@ -69,3 +75,9 @@ __all__ = [
     "suits_code_asset",
     "validate_spec",
 ]
+
+# Keep the previous dotted imports bound to the same module objects.
+_sys.modules[__name__ + ".art_plan"] = art_plan
+_sys.modules[__name__ + ".asset_import"] = asset_import
+_sys.modules[__name__ + ".asset_pack"] = asset_pack
+_sys.modules[__name__ + ".mesh_cleanup"] = mesh_cleanup

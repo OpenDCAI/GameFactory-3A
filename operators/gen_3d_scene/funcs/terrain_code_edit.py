@@ -2653,7 +2653,7 @@ def stage_scene_textures(
 
     Returns one record per staged file, as `scene_assets.stage` does.
     """
-    from operators.gen_3d_scene.funcs import scene_assets
+    from operators.gen_3d_scene.funcs.load import scene_assets
 
     return [
         scene_assets.stage(Path(project_dir), asset_id,

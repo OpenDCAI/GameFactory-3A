@@ -210,7 +210,7 @@ def boundary_edge_ratio(mesh) -> float:
 
 
 def _mesh(scene: dict[str, np.ndarray], **kwargs):
-    from operators.gen_3d_scene.funcs.points_to_mesh import points_to_mesh
+    from operators.gen_3d_scene.funcs.postprocess.points_to_mesh import points_to_mesh
 
     return points_to_mesh(
         scene["points"], scene["colors"], valid=scene["valid"],

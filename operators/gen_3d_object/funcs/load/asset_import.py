@@ -12,7 +12,7 @@ rules that are easy to get wrong:
 2. **Declare the facing axis.** glTF cannot express it and the runtime
    cannot guess it, so an import that omits it gives a character even odds
    of running backwards. See
-   ``agent_skills/asset_qa/imported_asset_orientation.md``.
+   ``agent_skills/asset_qa/3d_object/orientation_review.md``.
 3. **Declare the real-world size.** A generated mesh is normalised into a
    unit box; ``scale_hint_metres`` is how a prop ends up prop-sized.
 """

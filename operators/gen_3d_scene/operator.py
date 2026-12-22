@@ -388,8 +388,8 @@ class Gen3DSceneOperator:
                 })
             return out
 
-        from .funcs.build_scene_mesh import build_scene_mesh
-        from .funcs.scene_mask import scene_mask
+        from .funcs.postprocess.build_scene_mesh import build_scene_mesh
+        from .funcs.postprocess.scene_mask import scene_mask
 
         num_frames = inp.get("num_frames", DEFAULT_NUM_FRAMES)
         save_frames = inp.get("save_frames", True)

@@ -21,8 +21,8 @@ metrics; 3D-object needs Chamfer + PBR checks; motion needs foot-skate + jerk).
 | Operator | Class | Description | Steps in `funcs/` |
 |---|---|---|---|
 | `gen_tpose_image` | `GenTPoseImageOperator` | Character image → T-pose RGBA, ready for rigging | `gen_tpose_image` |
-| `gen_3d_object` | `Gen3DObjectOperator` | Generate a single 3D asset from image / text | `art_plan`, `asset_import`, `asset_pack`, `mesh_cleanup` |
-| `gen_3d_scene` | `Gen3DSceneOperator` | Reconstruct a 3D scene from a reference image, or compose ground + placed objects | `scene_mask`, `points_to_mesh`, `build_scene_mesh`, `scene_assets`, `appearance_assets` |
+| `gen_3d_object` | `Gen3DObjectOperator` | Generate a single 3D asset from image / text | [Generation](gen_3d_object/funcs/generate/), [loading](gen_3d_object/funcs/load/), [post-processing](gen_3d_object/funcs/postprocess/), [specs](gen_3d_object/funcs/code_asset.py) |
+| `gen_3d_scene` | `Gen3DSceneOperator` | Reconstruct a 3D scene from a reference image, or compose ground + placed objects | [Generation](gen_3d_scene/funcs/generate/), [loading](gen_3d_scene/funcs/load/), [post-processing](gen_3d_scene/funcs/postprocess/), [layouts](gen_3d_scene/funcs/terrain_code_edit.py) |
 | `gen_motion` | `GenMotionOperator` | Rig a character, generate or fetch a clip, and retarget it | `rig_character`, `generate_motion`, `fetch_motion`, `retarget_motion` |
 | `gen_audio` | `GenAudioOperator` | Generate character dialogue and game sound effects | `generate_dialogue`, `generate_sound_effect`, `prepare_reference_audio`, `resample_audio` |
 | `gen_cg_video` | `GenCGVideoOperator` | Generate CG / cutscene video | — |
@@ -63,8 +63,8 @@ the operator modules:
 
 | Catalogue | Indexes | Runtime registry and functions |
 |---|---|---|
-| [scene_catalog.json](gen_3d_scene/funcs/scene_catalog.json) | published Scene Library samples | `SCENE_ASSETS`, `download()`, `stage()` and `fetch_scene_assets()` in [scene_assets.py](gen_3d_scene/funcs/scene_assets.py) |
-| [object_catalog.json](gen_3d_object/funcs/object_catalog.json) | object GLBs; no samples are registered yet | `ASSET_PACK`, `download()` and `fetch_asset_pack()` in [asset_pack.py](gen_3d_object/funcs/asset_pack.py) |
+| [scene_catalog.json](gen_3d_scene/funcs/load/scene_catalog.json) | published Scene Library samples | `SCENE_ASSETS`, `download()`, `stage()` and `fetch_scene_assets()` in [scene_assets.py](gen_3d_scene/funcs/load/scene_assets.py) |
+| [object_catalog.json](gen_3d_object/funcs/load/object_catalog.json) | object GLBs; no samples are registered yet | `ASSET_PACK`, `download()` and `fetch_asset_pack()` in [asset_pack.py](gen_3d_object/funcs/load/asset_pack.py) |
 
 A catalogue only registers and describes assets. Importing `scene_assets.py` or
 `asset_pack.py` reads the local JSON, validates it and merges each sample into
@@ -146,7 +146,7 @@ request the chosen IDs. `download()` returns a path in the Hub cache. Use
 Set `HF_HUB_OFFLINE=1` to use the previously downloaded Hub snapshot offline.
 
 ```python
-from operators.gen_3d_scene.funcs import scene_assets
+from operators.gen_3d_scene.funcs.load import scene_assets
 
 local_glb = scene_assets.download("lanterntown")
 ```
@@ -166,7 +166,7 @@ fetch_asset_pack(
 
 ## Note on `gen_3d_scene`
 
-Its `funcs/` split exists to fix the perforated meshes the upstream
+The split in `funcs/postprocess/` exists to fix the perforated meshes the upstream
 HunyuanWorldMirror code produces. Upstream answers "is this pixel valid?" and
 "is this pixel on a discontinuity?" with the same deletion, which punches holes
 through solid surfaces because a discontinuity belongs to the boundary *between*

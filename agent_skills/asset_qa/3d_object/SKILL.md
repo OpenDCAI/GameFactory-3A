@@ -27,11 +27,11 @@ can have zero clips. Plan [motion or retargeting](../motion/SKILL.md) if needed.
 Follow the [library download steps](../3d_scene/SKILL.md#reusing-and-editing-library-assets)
 and keep required notices, including the license file for Rocketbox characters.
 
-For a **registered model**, use [`fetch_asset_pack`](../../../operators/gen_3d_object/funcs/asset_pack.py)
+For a **registered model**, use [`fetch_asset_pack`](../../../operators/gen_3d_object/funcs/load/asset_pack.py)
 with the selected game and asset IDs. If the built-in entry excludes that game,
 download the individual GLB and import it locally.
 
-In an existing three.js project, [stage and import the GLB](../../../operators/gen_3d_object/funcs/asset_import.py)
+In an existing three.js project, [stage and import the GLB](../../../operators/gen_3d_object/funcs/load/asset_import.py)
 with matching game, run and task IDs. Preserve the root transform. Supply the
 asset ID, forward axis and height, and set the type to `avatar` for characters.
 Resolve import errors before review.
@@ -86,7 +86,7 @@ enabled. Then check it at gameplay distance.
 | Ground contact | Check for floating feet or an unintended floor. If cleanup removed a deliberate base, disable `strip_ground_plate` and rerun. |
 | Scale and facing | Compare the model with a known dimension. Move the character or vehicle straight ahead and confirm it faces the direction of travel. |
 | Motion | Check foot contact during a stride, the grip on a held item and the pivot of each moving part. |
-| Performance | Compare the triangle count and texture size with the [role budget](../../../operators/gen_3d_object/funcs/art_plan.py). |
+| Performance | Compare the triangle count and texture size with the [role budget](../../../operators/gen_3d_object/funcs/generate/art_plan.py). |
 
 If a check fails, change the input that caused the defect. For example, reframe
 a cropped concept before generating another mesh. If two attempts fail on a
