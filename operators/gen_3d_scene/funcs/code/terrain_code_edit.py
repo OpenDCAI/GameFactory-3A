@@ -1,30 +1,11 @@
 """
-operators/gen_3d_scene/funcs/terrain_code_edit.py
+operators/gen_3d_scene/funcs/code/terrain_code_edit.py
 
-Build a scene from code in two stages: a greybox first, then detail.
-
-Four concerns stay separate, and each is an ordinary value:
-
-    terrain    what the ground is
-    layout     where things stand on it
-    sizing     how big each one is
-    materials  what colour or texture it reads as
-
-A template picks one of each; a caller overrides any single one without
-touching the rest.
-
-Stage 1 writes a greybox — primitives with flat colours — and `check_scene`
-reports whether the arrangement is usable before any detail is paid for.
-Stage 2 replaces individual props with generated meshes and stages ground
-textures into a game project.
-
-Relief comes from layered value noise and is written as one welded surface, so
-a slope is a slope rather than a flight of steps, and no two hills are alike.
-Layouts are jittered off their lattice for the same reason: a regular grid is
-the one arrangement no real site has.
+Build and validate procedural terrain, primitives and layouts.
+Use placement.place_assets to add existing GLBs to a completed layout.
 
 Usage:
-    from operators.gen_3d_scene.funcs import terrain_code_edit as te
+    from operators.gen_3d_scene.funcs.code import terrain_code_edit as te
 
     scene = te.Scene(
         name="clearing",
@@ -76,16 +57,6 @@ GREYBOX_MATERIALS: dict[str, dict[str, Any]] = {
     # spheres, and in one grey they are the same object at two sizes.
     "foliage": {"baseColor": [0.46, 0.53, 0.39, 1.0], "roughness": 0.92},
 }
-
-#: Material name -> asset id in `scene_assets.SCENE_ASSETS`. Read by
-#: `stage_scene_textures` to fetch the files a finished scene needs.
-MATERIAL_TEXTURES: dict[str, str] = {
-    "ground": "tex_grass_ground",
-    "wall": "tex_brick_wall",
-    "block": "tex_grain_noise",
-    "water": "tex_water_normals",
-}
-
 
 # ── terrain ──────────────────────────────────────────────────────────────────
 
@@ -2585,111 +2556,16 @@ def scene_summary(scene: Scene) -> dict[str, Any]:
     }
 
 
-# ── stage 2: detail ──────────────────────────────────────────────────────────
+def build_layout(task: dict) -> Scene:
+    """Create procedural terrain and its template props, ready for placement."""
+    template = task.get("template")
+    ground = dict(task.get("ground_args") or {})
+    if task.get("seed") is not None:
+        ground.setdefault("seed", task["seed"])
+    if template is None or template == "flat":
+        return Scene(name=task.get("task_id", "scene"), terrain=flat(**ground))
+    from .terrain_code_template import STAGES, build_scene
 
-def swap_mesh(
-    scene: Scene, prop_id: str, source: str | Path, height: float | None = None
-) -> Scene:
-    """Replace one greybox prop with a generated mesh, keeping its placement.
-
-    The position is what the greybox already validated, so the mesh drops into
-    the spot the block occupied.
-
-    `height` is how tall the mesh should end up. Without it the prop's declared
-    box is used, and because a mesh is fitted by a single factor that means its
-    *largest* dimension — swapping a figure into a wide flat dais would scale
-    the figure to the dais's width. State the height whenever the mesh is not
-    the same shape as the block it replaces.
-    """
-    if not any(prop.id == prop_id for prop in scene.props):
-        raise KeyError(f"no prop {prop_id!r} in scene {scene.name!r}")
-
-    size = None
-    if height is not None:
-        from models.common.glb_writer import mesh_unit_extent
-
-        extent = mesh_unit_extent(str(source))[1]
-        if extent <= 0:
-            raise ValueError(f"{source} has no height to scale")
-        scale = float(height) / extent
-        size = (scale, scale, scale)
-
-    return replace(
-        scene,
-        props=[
-            replace(prop, source=str(source), **({"size": size} if size else {}))
-            if prop.id == prop_id
-            else prop
-            for prop in scene.props
-        ],
-    )
-
-
-def swap_material(scene: Scene, material: str, colour: Sequence[float],
-                  roughness: float = 0.8, metallic: float = 0.0) -> Scene:
-    """Recolour one material across the whole scene."""
-    colours = list(colour)
-    if len(colours) == 3:
-        colours.append(1.0)
-    materials = dict(scene.materials)
-    materials[material] = {
-        "baseColor": [float(v) for v in colours],
-        "roughness": float(roughness),
-        "metallic": float(metallic),
-    }
-    return replace(scene, materials=materials)
-
-
-def texture_ids(scene: Scene) -> list[str]:
-    """Catalogue asset ids covering the materials this scene uses."""
-    used = {scene.terrain.material} | {prop.material for prop in scene.props}
-    return sorted({MATERIAL_TEXTURES[name] for name in used if name in MATERIAL_TEXTURES})
-
-
-def stage_scene_textures(
-    project_dir: str | Path, scene: Scene, cache_dir: str | Path | None = None
-) -> list[dict[str, Any]]:
-    """Copy this scene's ground and wall textures into a game project.
-
-    Returns one record per staged file, as `scene_assets.stage` does.
-    """
-    from operators.gen_3d_scene.funcs import scene_assets
-
-    return [
-        scene_assets.stage(Path(project_dir), asset_id,
-                           cache_dir=Path(cache_dir) if cache_dir else None)
-        for asset_id in texture_ids(scene)
-    ]
-
-
-if __name__ == "__main__":  # pragma: no cover - operator convenience
-    import argparse
-
-    from operators.gen_3d_scene.funcs.terrain_code_template import TEMPLATES
-
-    parser = argparse.ArgumentParser(description="Write greybox scenes as GLB.")
-    parser.add_argument("--templates", nargs="*", default=sorted(TEMPLATES))
-    parser.add_argument(
-        "--out",
-        default="test_data/outputs/greybox_scenes",
-        help="directory to write into, relative to the repository root",
-    )
-    options = parser.parse_args()
-
-    directory = Path(options.out)
-    directory.mkdir(parents=True, exist_ok=True)
-    failures = 0
-    for name in options.templates:
-        scene = TEMPLATES[name]()
-        problems = check_scene(scene)
-        path = write_scene(scene, directory / f"{name}.glb")
-        summary = scene_summary(scene)
-        print(
-            f"{name:<12} {summary['props']:>3} props  "
-            f"{Path(path).stat().st_size / 1024:>7.0f} KB  "
-            f"{len(problems)} problem(s)"
-        )
-        for line in problems:
-            print(f"    {line}")
-        failures += len(problems)
-    raise SystemExit(1 if failures else 0)
+    if template not in STAGES:
+        raise ValueError(f"Unknown template {template!r}. Choose flat or one of {sorted(STAGES)}")
+    return build_scene(template, ground, task.get("foreground_args"))

@@ -1,5 +1,5 @@
 """
-operators/gen_3d_scene/funcs/scene_mask.py
+operators/gen_3d_scene/funcs/pointcloud_to_mesh/scene_mask.py
 
 Decide which pixels of a WorldMirror prediction carry usable geometry.
 
@@ -17,7 +17,7 @@ the first question. Versus upstream:
   * Sky removal stays when a mask is supplied: sky genuinely has no depth.
 
 Usage:
-    from operators.gen_3d_scene.funcs.scene_mask import scene_mask
+    from operators.gen_3d_scene.funcs.pointcloud_to_mesh.scene_mask import scene_mask
     masks = scene_mask(prediction, sky_masks=None)   # (S, H, W) bool
 """
 from __future__ import annotations
@@ -82,3 +82,29 @@ def scene_mask(
         valid &= sky_masks.astype(bool)
 
     return valid
+
+
+def load_sky_masks(task: dict, shape: tuple[int, int, int]) -> np.ndarray | None:
+    """Read supplied non-sky masks or invert greyscale sky images in frame order."""
+    if task.get("sky_masks") is not None:
+        masks = np.asarray(task["sky_masks"], dtype=bool)
+        if masks.shape != shape:
+            raise ValueError(f"sky_masks has shape {masks.shape}, expected {shape}")
+        return masks
+    if not task.get("sky_mask_dir"):
+        return None
+
+    from PIL import Image
+    from common.paths import resolve_input_path
+
+    count, height, width = shape
+    directory = resolve_input_path(task["sky_mask_dir"])
+    files = sorted(p for p in directory.iterdir()
+                   if p.is_file() and p.suffix.lower() in Image.registered_extensions())
+    if len(files) != count:
+        raise ValueError(f"sky_mask_dir {directory} holds {len(files)} masks, expected {count}")
+    masks = []
+    for path in files:
+        with Image.open(path) as image:
+            masks.append(np.asarray(image.convert("L").resize((width, height), Image.NEAREST)))
+    return np.stack(masks) <= 127

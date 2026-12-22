@@ -79,7 +79,7 @@ def claim(subject: str, asset_type: str = "prop") -> routing.Claim | None:
         topology=routing.COMPOSED,
         strength=float(len(evidence)),
         evidence=evidence,
-        builder="operators.gen_3d_object.funcs.code_asset_templates.rigid_template",
+        builder="operators.gen_3d_object.funcs.code.code_asset_templates.rigid_template",
         reason=(
             f"{subject!r} reads as an assembly of rigid parts "
             f"({', '.join(evidence)}): exactly describable, so a spec gives a "

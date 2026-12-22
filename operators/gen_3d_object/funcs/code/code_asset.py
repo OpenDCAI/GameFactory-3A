@@ -16,6 +16,8 @@ import re
 from pathlib import Path
 from typing import Any, Callable, Literal, Sequence
 
+from .code_asset_templates import routing as _routing
+
 # --------------------------------------------------------------------------
 # Spec vocabulary
 # --------------------------------------------------------------------------
@@ -101,13 +103,14 @@ PLAUSIBLE_HEIGHT_M: dict[str, tuple[float, float]] = {
     "landmark": (0.5, 200.0),
 }
 
-#: Routing strategies, imported for their registration side effect.
-#:
-#: The decision below is delegated to registered strategies, and the packages
-#: that register them own the vocabulary for their own domains. See
-#: `code_asset_templates.routing` for how a claim is made and resolved.
-from operators.gen_3d_object.funcs import code_asset_templates as _templates  # noqa: F401
-from operators.gen_3d_object.funcs.code_asset_templates import routing as _routing
+#: Triangle limits for the spec budget gate, including repeated scenery.
+TRIANGLES_BY_ROLE = {
+    "avatar": 40_000,
+    "weapon": 20_000,
+    "prop": 20_000,
+    "scenery": 8_000,
+    "landmark": 20_000,
+}
 
 
 class SpecError(ValueError):
@@ -1051,23 +1054,9 @@ def check_scale(spec: dict[str, Any]) -> dict[str, Any]:
 
 
 def check_budget(spec: dict[str, Any], *, limit: int | None = None) -> dict[str, Any]:
-    """The spec must evaluate inside its role's triangle budget.
-
-    Checked on the spec rather than on the mesh because that is the only
-    point at which it can still be fixed cheaply: a budget overrun is
-    repaired by lowering ``segments``, and decimating afterwards throws the
-    UVs away. Budgets come from ``art_plan.BUDGET_BY_ROLE`` — keyed by role
-    rather than asset type, because what costs frame time is how *often* a
-    thing is drawn.
-    """
-
+    """Check the role budget before export, while segment counts can change."""
     if limit is None:
-        try:
-            from .art_plan import BUDGET_BY_ROLE
-        except ImportError:  # standalone use
-            BUDGET_BY_ROLE = {"prop": (20_000, 1024)}
-        role = spec.get("asset_type") or "prop"
-        limit = BUDGET_BY_ROLE.get(role, BUDGET_BY_ROLE["prop"])[0]
+        limit = TRIANGLES_BY_ROLE.get(spec.get("asset_type"), TRIANGLES_BY_ROLE["prop"])
 
     triangles = estimate_triangles(spec)
     over = triangles > limit

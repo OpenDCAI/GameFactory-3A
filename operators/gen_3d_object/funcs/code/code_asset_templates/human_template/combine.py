@@ -96,7 +96,7 @@ def validate_kit(
 ) -> dict[str, Any]:
     """Check landmark placement and approximate weapon/torso overlap."""
 
-    from operators.gen_3d_object.funcs.code_asset import part_bounds, validate_spec
+    from ...code_asset import part_bounds, validate_spec
 
     placed = validate_spec(spec)
     by_id = {part["id"]: part for part in placed["parts"]}

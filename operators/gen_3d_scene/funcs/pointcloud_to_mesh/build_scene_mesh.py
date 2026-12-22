@@ -1,5 +1,5 @@
 """
-operators/gen_3d_scene/funcs/build_scene_mesh.py
+operators/gen_3d_scene/funcs/pointcloud_to_mesh/build_scene_mesh.py
 
 Assemble a whole WorldMirror prediction into one scene mesh.
 
@@ -21,12 +21,13 @@ Finally the result is rotated from OpenCV's y-down world into the y-up frame
 glTF expects, so the exported GLB is upright in every engine.
 
 Usage:
-    from operators.gen_3d_scene.funcs.build_scene_mesh import build_scene_mesh
+    from operators.gen_3d_scene.funcs.pointcloud_to_mesh.build_scene_mesh import build_scene_mesh
     mesh = build_scene_mesh(prediction)
     mesh.export("scene.glb")
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Optional
 
 import numpy as np
@@ -39,7 +40,7 @@ from .points_to_mesh import (
     _dilate,
     points_to_mesh,
 )
-from .scene_mask import scene_mask
+from .scene_mask import load_sky_masks, scene_mask
 
 #: Relative depth agreement below which a reprojected pixel counts as already
 #: covered by an earlier frame. Loose enough to absorb per-view depth noise,
@@ -55,6 +56,40 @@ DEFAULT_DEDUP_OVERLAP_PX = 2
 #: OpenCV world (x right, y down, z forward) → glTF world (x right, y up,
 #: z backward). A 180° rotation about x.
 _OPENCV_TO_GLTF = np.diag([1.0, -1.0, -1.0, 1.0])
+
+
+def mesh_prediction(
+    prediction: dict, task: dict, target: Path, points_target: Path,
+) -> tuple[dict, dict]:
+    """Convert aligned depth, colour and point grids to a GLB and optional PLY."""
+    valid = scene_mask(
+        prediction,
+        sky_masks=load_sky_masks(task, prediction["depth"].shape),
+        confidence_percentile=task.get("confidence_percentile", 0.0),
+        min_confidence=task.get("min_confidence", 1.0),
+    )
+    options = {
+        "max_offplane": task.get("max_offplane", DEFAULT_MAX_OFFPLANE),
+        "max_tilt": task.get("max_tilt", DEFAULT_MAX_TILT),
+        "close_holes": task.get("close_holes", DEFAULT_CLOSE_HOLES),
+        "min_component_faces": task.get("min_component_faces", DEFAULT_MIN_COMPONENT_FACES),
+        "dedup": task.get("dedup", True),
+        "frame_stride": task.get("frame_stride", 1),
+    }
+    mesh = build_scene_mesh(prediction, valid=valid, **options)
+    mesh.export(str(target))
+    result = {
+        "num_frames": len(prediction["points"]),
+        "num_vertices": len(mesh.vertices), "num_faces": len(mesh.faces),
+    }
+    if task.get("save_points", True):
+        import trimesh
+
+        points = prediction["points"][valid]
+        colors = prediction["colors"][valid]
+        trimesh.PointCloud(vertices=points, colors=colors).export(str(points_target))
+        result["points_path"] = str(points_target)
+    return result, options
 
 
 def build_scene_mesh(

@@ -141,7 +141,7 @@ _MATERIALS = {
 
 def _write(subject: str, parts: list[dict[str, Any]],
            path: str, height: float) -> str:
-    from operators.gen_3d_object.funcs.code_asset import validate_spec
+    from ...code_asset import validate_spec
 
     used = {part.get("material", "default") for part in parts}
     spec = validate_spec({

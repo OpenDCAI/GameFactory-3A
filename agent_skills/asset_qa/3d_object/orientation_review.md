@@ -23,8 +23,7 @@ review existed therefore ran its characters backwards.
 Run this after any mesh import and before declaring a game complete:
 
 - after `three.assets.import_asset` / `import_avatar` / `import_prop` /
-  `import_weapon`, or after `run_art_plan` or
-  `fetch_asset_pack` has staged content;
+  `import_weapon`, or after `fetch_asset_pack` has staged content;
 - whenever `assets.import_asset` returns a warning about an undeclared
   `forward_axis`;
 - whenever an artifact's `orientation.needs_vision_check` is `true`;

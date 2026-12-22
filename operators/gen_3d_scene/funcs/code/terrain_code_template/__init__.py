@@ -1,5 +1,5 @@
 """
-operators/gen_3d_scene/funcs/terrain_code_template/
+operators/gen_3d_scene/funcs/code/terrain_code_template/
 
 Greybox scenes, split by question rather than by scene.
 
@@ -22,7 +22,7 @@ bottoms out, what level a street network was graded to — so those are derived
 once, in the place that knows them.
 
 Usage:
-    from operators.gen_3d_scene.funcs.terrain_code_template import (
+    from operators.gen_3d_scene.funcs.code.terrain_code_template import (
         TEMPLATES, build_scene, foreground, landforms,
     )
 

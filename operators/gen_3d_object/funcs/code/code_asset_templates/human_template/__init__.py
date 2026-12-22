@@ -38,8 +38,8 @@ WHAT IS HERE:
 
 A stated body, dressed:
 
-    from operators.gen_3d_object.funcs.code_asset_templates import compose
-    from operators.gen_3d_object.funcs.code_asset_templates.human_template import (
+    from operators.gen_3d_object.funcs.code.code_asset_templates import compose
+    from operators.gen_3d_object.funcs.code.code_asset_templates.human_template import (
         humanoid, plate_armour)
 
     spec = compose.compose(
@@ -159,7 +159,7 @@ def claim(subject: str, asset_type: str = "prop") -> routing.Claim | None:
         strength=float(len(hosts)),
         evidence=hosts,
         tier=routing.STRUCTURAL,
-        builder="operators.gen_3d_object.funcs.code_asset_templates.human_template",
+        builder="operators.gen_3d_object.funcs.code.code_asset_templates.human_template",
         detail={"hosts": hosts,
                 "layers": tuple(word for word in LAYERS if word in set(tokens))},
         reason=(

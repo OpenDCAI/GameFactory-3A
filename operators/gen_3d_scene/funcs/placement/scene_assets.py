@@ -1,24 +1,8 @@
-"""Fetch the *environment* half of a scene: sky, IBL, ground, and VFX sprites.
+"""Download scene assets and stage licensed files in a three.js project.
 
-``gen_3d_scene`` used to produce geometry and nothing else, which is why
-every generated world looked like grey boxes under a flat blue clear
-colour. A scene reads as real for three reasons, and only one of them is
-geometry:
-
-1. **Image-based lighting.** Without an environment map a PBR material
-   has nothing to reflect and every surface reads as matte plastic. This
-   is the single largest quality gap in a generated three.js scene.
-2. **A sky that is not a colour.** ``scene.background = 0x87ceeb`` is the
-   tell-tale of a generated game. An equirectangular photograph or HDRI
-   costs one texture and fixes it.
-3. **Surface texture.** A 200 m ground plane with a solid albedo has no
-   scale cue, so the player cannot tell they are moving.
-
-None of the three needs a generative model — they need *files*, and
-three.js already ships a curated set of them under a permissive licence.
-So this module is a catalogue, a cache, and a staging function, in the
-same shape as ``operators/gen_3d_object/funcs/asset_pack.py`` and for the
-same reason: the reusable part is the vetting, not the download.
+``SCENE_ASSETS`` combines built-in environments, textures and props with the
+local Scene Library catalogue. Use ``download`` to cache a file and ``stage``
+to register it in ``public/assets/manifest.json`` with its attribution.
 
 Licence vetting (the part worth keeping)
 ----------------------------------------
@@ -34,17 +18,6 @@ Licence vetting (the part worth keeping)
   game can display it. Anything more restrictive was rejected:
   DamagedHelmet (CC BY-NC), Duck (SCEA), Sponza (CryEngine).
 
-Everything is staged straight into a game project's ``public/assets``
-tree and registered in ``manifest.json``, because
-``A3GameAssetLibrary`` already knows how to load ``hdr``, ``jpeg`` and
-``png`` representations — the only thing it was missing was entries.
-
-Usage::
-
-    from operators.gen_3d_scene.funcs import scene_assets
-
-    scene_assets.fetch_scene_assets()                    # all four games
-    scene_assets.fetch_scene_assets(games=["game_archer_explorer"])
 """
 
 from __future__ import annotations
@@ -58,8 +31,9 @@ from pathlib import Path
 from typing import Any, Iterable
 
 if __name__ == "__main__" and not __package__:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
+from common import paths
 from operators.hf_asset import (
     asset_source_url,
     download_hf_asset,
@@ -344,9 +318,7 @@ merge_catalog(
 
 # ── cache and download ───────────────────────────────────────────────────────
 
-CACHE_DIR = (
-    Path(__file__).resolve().parents[3] / "test_data" / ".scene_asset_cache"
-)
+CACHE_DIR = paths.OUTPUT_ROOT.parent / ".scene_asset_cache"
 
 
 def download(asset_id: str, cache_dir: Path | None = None) -> Path:
@@ -375,7 +347,7 @@ def download(asset_id: str, cache_dir: Path | None = None) -> Path:
 
 # ── project discovery and manifest surgery ───────────────────────────────────
 
-OUTPUT_ROOT = Path(__file__).resolve().parents[3] / "test_data" / "outputs"
+OUTPUT_ROOT = paths.OUTPUT_ROOT
 
 #: ``kind`` -> (public subdirectory, manifest ``type``).
 _PLACEMENT: dict[str, tuple[str, str]] = {
@@ -600,7 +572,7 @@ def attribution_lines(project_dir: Path) -> list[str]:
     return sorted(set(lines))
 
 
-if __name__ == "__main__":  # pragma: no cover - operator convenience
+def main() -> None:
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -612,3 +584,7 @@ if __name__ == "__main__":  # pragma: no cover - operator convenience
             f"{row['game_id']:<24} {row['asset_id']:<20} "
             f"{row['bytes'] / 1024:>8.0f} KB  {row['url']}"
         )
+
+
+if __name__ == "__main__":
+    main()

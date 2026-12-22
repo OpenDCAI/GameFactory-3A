@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+from importlib import import_module
 import subprocess
 import sys
 from pathlib import Path
@@ -15,8 +16,14 @@ from pathlib import Path
 
 def export_scenes(source: Path, output: Path, variant: str, seed: int | None = None):
     sys.path.insert(0, str(source.resolve()))
-    from operators.gen_3d_scene.funcs import terrain_code_edit as te
-    from operators.gen_3d_scene.funcs.terrain_code_template import TEMPLATES
+    # --source can also point at a checkout predating the code/ subpackage.
+    package = "operators.gen_3d_scene.funcs"
+    directory = source / "operators/gen_3d_scene/funcs"
+    if (directory / "code").is_dir():
+        directory /= "code"
+        package += ".code"
+    te = import_module(f"{package}.terrain_code_edit")
+    templates = import_module(f"{package}.terrain_code_template").TEMPLATES
 
     target = output / variant
     target.mkdir(parents=True, exist_ok=True)
@@ -24,10 +31,10 @@ def export_scenes(source: Path, output: Path, variant: str, seed: int | None = N
     revision = subprocess.check_output(
         ["git", "-C", str(source), "rev-parse", "HEAD"], text=True
     ).strip()
-    files = [source / "operators/gen_3d_scene/funcs/terrain_code_edit.py"]
-    files += sorted((source / "operators/gen_3d_scene/funcs/terrain_code_template").glob("*.py"))
+    files = [directory / "terrain_code_edit.py"]
+    files += sorted((directory / "terrain_code_template").glob("*.py"))
     digest = hashlib.sha256(b"".join(path.read_bytes() for path in files)).hexdigest()
-    for name, build in TEMPLATES.items():
+    for name, build in templates.items():
         scene = build(**({"seed": seed} if seed is not None else {}))
         problems = te.check_scene(scene)
         path = target / f"{name}.glb"

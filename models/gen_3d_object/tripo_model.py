@@ -126,6 +126,7 @@ class TripoModel:
 
     #: Provider name, used for cache namespacing and log lines.
     PROVIDER = "tripo"
+    supports_text_to_3d = True
 
     def __init__(
         self,
@@ -383,9 +384,7 @@ class TripoModel:
             texture_size: Accepted for signature parity with `Trellis2Model` and
                    **ignored** — Tripo exposes `texture_quality`, not a
                    resolution. Pass `texture_quality=` to the constructor.
-            prompt: Text prompt for text-to-3D. [A4 decision] The operator slot is
-                   image-to-3D today; accepting `prompt` here keeps text-to-3D
-                   available without a second wrapper.
+            prompt: Text for an object task without an input image.
             negative_prompt: Text-to-3D only.
             image_url: Publicly reachable image URL, used instead of uploading.
             verbose: Override the constructor's verbosity for this call.

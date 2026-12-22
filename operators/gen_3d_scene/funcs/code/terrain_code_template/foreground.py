@@ -1,5 +1,5 @@
 """
-operators/gen_3d_scene/funcs/terrain_code_template/foreground.py
+operators/gen_3d_scene/funcs/code/terrain_code_template/foreground.py
 
 What stands on the ground, one function per landform.
 
@@ -59,7 +59,7 @@ left in each function is the part that is actually specific to the landform:
 |               | interchange      | tower core    | park                   |
 
 Usage:
-    from operators.gen_3d_scene.funcs.terrain_code_template import (
+    from operators.gen_3d_scene.funcs.code.terrain_code_template import (
         foreground, landforms,
     )
 

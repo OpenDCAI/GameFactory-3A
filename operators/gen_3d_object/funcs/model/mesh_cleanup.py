@@ -86,10 +86,6 @@ def strip_ground_plate(
     "cleaned" asset is worse than one with a slab.
     """
 
-    import numpy as np
-    import trimesh
-    from trimesh.graph import connected_components
-
     path = Path(glb_path)
     report: dict[str, Any] = {
         "path": str(path),
@@ -100,6 +96,16 @@ def strip_ground_plate(
         "debris_count": 0,
         "reason": "",
     }
+
+    try:
+        import numpy as np
+        import trimesh
+    except ModuleNotFoundError as exc:
+        if exc.name not in {"numpy", "trimesh"}:
+            raise
+        report["reason"] = f"install {exc.name} to enable ground plate removal"
+        return report
+    from trimesh.graph import connected_components
 
     scene = trimesh.load(str(path), process=False)
     meshes = (

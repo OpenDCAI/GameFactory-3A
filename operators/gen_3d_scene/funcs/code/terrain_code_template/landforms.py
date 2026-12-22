@@ -1,5 +1,5 @@
 """
-operators/gen_3d_scene/funcs/terrain_code_template/landforms.py
+operators/gen_3d_scene/funcs/code/terrain_code_template/landforms.py
 
 The ground, one function per landform.
 
@@ -38,7 +38,7 @@ they are what separate one from a noise field:
 | `city`        | graded streets, carved river    | street network, river   |
 
 Usage:
-    from operators.gen_3d_scene.funcs.terrain_code_template import landforms
+    from operators.gen_3d_scene.funcs.code.terrain_code_template import landforms
 
     ground = landforms.basin(size=96.0, depth=14.0)
     ground.terrain      # a `Terrain` for `write_scene`

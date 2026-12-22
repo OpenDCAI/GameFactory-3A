@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from operators.gen_3d_scene.funcs import scene_assets
+from operators.gen_3d_scene.funcs.placement import scene_assets
 from operators.hf_asset import asset_source_url
 
 

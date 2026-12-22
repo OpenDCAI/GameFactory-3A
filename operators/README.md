@@ -21,8 +21,8 @@ metrics; 3D-object needs Chamfer + PBR checks; motion needs foot-skate + jerk).
 | Operator | Class | Description | Steps in `funcs/` |
 |---|---|---|---|
 | `gen_tpose_image` | `GenTPoseImageOperator` | Character image → T-pose RGBA, ready for rigging | `gen_tpose_image` |
-| `gen_3d_object` | `Gen3DObjectOperator` | Generate a single 3D asset from image / text | `art_plan`, `asset_import`, `asset_pack`, `mesh_cleanup` |
-| `gen_3d_scene` | `Gen3DSceneOperator` | Reconstruct a 3D scene from a reference image, or compose ground + placed objects | `scene_mask`, `points_to_mesh`, `build_scene_mesh`, `scene_assets`, `appearance_assets` |
+| `gen_3d_object` | `Gen3DObjectOperator` | Generate, load or build an object | [Model](gen_3d_object/funcs/model/), [load](gen_3d_object/funcs/load/), [code](gen_3d_object/funcs/code/) |
+| `gen_3d_scene` | `Gen3DSceneOperator` | Generate, reconstruct or compose a scene | [Code](gen_3d_scene/funcs/code/), [point cloud to mesh](gen_3d_scene/funcs/pointcloud_to_mesh/), [asset placement](gen_3d_scene/funcs/placement/), [model](gen_3d_scene/funcs/model/) |
 | `gen_motion` | `GenMotionOperator` | Rig a character, generate or fetch a clip, and retarget it | `rig_character`, `generate_motion`, `fetch_motion`, `retarget_motion` |
 | `gen_audio` | `GenAudioOperator` | Generate character dialogue and game sound effects | `generate_dialogue`, `generate_sound_effect`, `prepare_reference_audio`, `resample_audio` |
 | `gen_cg_video` | `GenCGVideoOperator` | Generate CG / cutscene video | — |
@@ -63,8 +63,8 @@ the operator modules:
 
 | Catalogue | Indexes | Runtime registry and functions |
 |---|---|---|
-| [scene_catalog.json](gen_3d_scene/funcs/scene_catalog.json) | published Scene Library samples | `SCENE_ASSETS`, `download()`, `stage()` and `fetch_scene_assets()` in [scene_assets.py](gen_3d_scene/funcs/scene_assets.py) |
-| [object_catalog.json](gen_3d_object/funcs/object_catalog.json) | object GLBs; no samples are registered yet | `ASSET_PACK`, `download()` and `fetch_asset_pack()` in [asset_pack.py](gen_3d_object/funcs/asset_pack.py) |
+| [scene_catalog.json](gen_3d_scene/funcs/placement/scene_catalog.json) | published Scene Library samples | `SCENE_ASSETS`, `download()`, `stage()` and `fetch_scene_assets()` in [scene_assets.py](gen_3d_scene/funcs/placement/scene_assets.py) |
+| [object_catalog.json](gen_3d_object/funcs/load/object_catalog.json) | object GLBs; no samples are registered yet | `ASSET_PACK`, `download()` and `fetch_asset_pack()` in [asset_pack.py](gen_3d_object/funcs/load/asset_pack.py) |
 
 A catalogue only registers and describes assets. Importing `scene_assets.py` or
 `asset_pack.py` reads the local JSON, validates it and merges each sample into
@@ -146,7 +146,7 @@ request the chosen IDs. `download()` returns a path in the Hub cache. Use
 Set `HF_HUB_OFFLINE=1` to use the previously downloaded Hub snapshot offline.
 
 ```python
-from operators.gen_3d_scene.funcs import scene_assets
+from operators.gen_3d_scene.funcs.placement import scene_assets
 
 local_glb = scene_assets.download("lanterntown")
 ```
@@ -156,7 +156,7 @@ textures. `scene_assets.download()` retrieves `kind="source"` files for their
 native tools.
 
 ```python
-from operators.gen_3d_object.funcs import fetch_asset_pack
+from operators.gen_3d_object.funcs.load.asset_pack import fetch_asset_pack
 
 fetch_asset_pack(
     games=["my_game"], assets=["pine_01"], run_id="my_run",
@@ -164,29 +164,34 @@ fetch_asset_pack(
 )
 ```
 
-## Note on `gen_3d_scene`
+## 3D task inputs
 
-Its `funcs/` split exists to fix the perforated meshes the upstream
-HunyuanWorldMirror code produces. Upstream answers "is this pixel valid?" and
-"is this pixel on a discontinuity?" with the same deletion, which punches holes
-through solid surfaces because a discontinuity belongs to the boundary *between*
-two pixels, not to either one. So `scene_mask.py` only judges pixels and
-`points_to_mesh.py` only judges faces, using a tangent-plane test that keeps a
-ground plane receding at a grazing angle intact while still cutting where a
-foreground silhouette meets the background. On real reference images that lifts
-retained coverage from roughly 82% of pixels to over 99%.
+Pass one task to the [object](gen_3d_object/operator.py) or [scene](gen_3d_scene/operator.py)
+operator with `run()`. The CLI runners accept one JSON record per line.
 
-Two artefacts survive that and are handled separately, because neither is a
-continuity problem. Sky is predicted at a finite depth and has to be segmented
-out by the operator's `sky_model`. And where the depth head blurs an occlusion
-boundary into a ramp, the sheet spanning it passes every per-edge test; it is
-caught instead by comparing each face's own normal against the ones it inherits.
+| Entry point | Input | Result |
+|---|---|---|
+| [Object · model](gen_3d_object/funcs/model/generate_object.py) | `image_path`, `image` or `prompt` | Generate an object with the selected model. |
+| [Object · load](gen_3d_object/funcs/load/asset_import.py) | `asset_path` | Copy a local GLB unchanged. Set `asset_id` for three.js import in per-game mode. |
+| [Object · code](gen_3d_object/funcs/code/build_object.py) | `spec` or `compose` | Build named parts or fit equipment to a character. |
+| [Scene · code](gen_3d_scene/funcs/code/terrain_code_edit.py) | `template` | Generate terrain and a layout from code. |
+| [Scene · point cloud to mesh](gen_3d_scene/funcs/pointcloud_to_mesh/build_scene_mesh.py) | `prediction` (Python only) | Mesh existing WorldMirror point maps without rerunning inference. |
+| [Scene · placement](gen_3d_scene/funcs/placement/place_assets.py) | `placements` with optional `template` | Place local GLBs on flat ground or on generated terrain. |
+| [Scene · model](gen_3d_scene/funcs/model/generate_scene.py) | `image_path` or `image`, also `frames`, `frames_dir` or `video_path` for WorldMirror | Hi3D (`--backend hi3d`) writes a GLB directly. WorldMirror reconstructs point maps for meshing. |
 
-Nothing under `operators/gen_3d_scene/` or `pipeline/assets_gen/gen_3d_scene/`
-names a model: the operator takes `model`, `video_model` and `sky_model` as
-injected dependencies, so swapping the Hunyuan backends for another scene
-generator touches only `models/`. Three pipeline tools inspect the output
-without needing weights or a GPU:
+Each placement uses [Prop](gen_3d_scene/funcs/code/terrain_code_edit.py) fields.
+`at` gives X and Z in metres and `yaw` is in degrees. The layout supplies ground height.
+
+```json
+{"task_id":"courtyard","placements":[{"id":"bench","source":"assets/bench.glb","at":[2,3],"yaw":90}]}
+```
+
+For a saved prediction, supply `points` and `colors` of shape `(S, H, W, 3)`
+and `depth` of shape `(S, H, W)`. [Meshing](gen_3d_scene/funcs/pointcloud_to_mesh/build_scene_mesh.py)
+uses the pixel grid to connect neighbouring points. After export,
+[`optimise`](gen_3d_scene/funcs/placement/glb.py) can resize embedded textures in place.
+
+### Scene evaluation
 
 | Command | What it tells you |
 |---|---|
