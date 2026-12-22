@@ -41,20 +41,22 @@
 
 ## 游戏演示
 
-### Astra 6.3 新演示
+### 新演示
+
+使用 Astra 6.3 等新模型，在没有已有资产的辅助下完成的演示。
 
 <table>
   <tr>
     <td width="33%" align="center">
-      <video src="VIDEO_URL_ASTRA63_GAME_DEMO" width="100%" controls muted playsinline></video>
+      <video src="https://github.com/user-attachments/assets/c125cb51-5032-4cd7-a80b-72bc6c081e02" width="100%" controls muted playsinline></video>
       <br /><sub>新游戏 demo</sub>
     </td>
     <td width="33%" align="center">
-      <video src="VIDEO_URL_ASTRA63_AVATAR_MOTION" width="100%" controls muted playsinline></video>
+      <video src="https://github.com/user-attachments/assets/056232e8-8ce2-4fb7-8ef6-4548a7607d21" width="100%" controls muted playsinline></video>
       <br /><sub>Avatar 组合动作</sub>
     </td>
     <td width="33%" align="center">
-      <video src="VIDEO_URL_ASTRA63_AVATAR_MV" width="100%" controls muted playsinline></video>
+      <video src="https://github.com/user-attachments/assets/de2ab274-1b90-43ed-be20-40c221645682" width="100%" controls muted playsinline></video>
       <br /><sub>Avatar MV</sub>
     </td>
   </tr>
@@ -78,7 +80,7 @@
   </tr>
 </table>
 
-**纯 Astra 6 生成**：three.js 对战、RPG 探索与赛车游戏，全部由代码组合资产生成，可与上方 Astra 6.3 新演示对比。
+**纯 Astra 6 生成**：three.js 对战、RPG 探索与赛车游戏，全部由代码组合资产生成，可与上方新演示对比。
 
 <table>
   <tr>

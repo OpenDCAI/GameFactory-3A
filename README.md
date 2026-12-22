@@ -41,20 +41,22 @@
 
 ## Game demos
 
-### Astra 6.3 new demos
+### New demos
+
+Demos made with new models such as Astra 6.3, without the help of existing assets.
 
 <table>
   <tr>
     <td width="33%" align="center">
-      <video src="VIDEO_URL_ASTRA63_GAME_DEMO" width="100%" controls muted playsinline></video>
+      <video src="https://github.com/user-attachments/assets/c125cb51-5032-4cd7-a80b-72bc6c081e02" width="100%" controls muted playsinline></video>
       <br /><sub>New game demo</sub>
     </td>
     <td width="33%" align="center">
-      <video src="VIDEO_URL_ASTRA63_AVATAR_MOTION" width="100%" controls muted playsinline></video>
+      <video src="https://github.com/user-attachments/assets/056232e8-8ce2-4fb7-8ef6-4548a7607d21" width="100%" controls muted playsinline></video>
       <br /><sub>Avatar combined motion</sub>
     </td>
     <td width="33%" align="center">
-      <video src="VIDEO_URL_ASTRA63_AVATAR_MV" width="100%" controls muted playsinline></video>
+      <video src="https://github.com/user-attachments/assets/de2ab274-1b90-43ed-be20-40c221645682" width="100%" controls muted playsinline></video>
       <br /><sub>Avatar MV</sub>
     </td>
   </tr>
@@ -78,7 +80,7 @@
   </tr>
 </table>
 
-**Pure Astra 6 generation**: three.js fighting, RPG exploration, and racing games, built entirely from code-composed assets. Compare with the Astra 6.3 demos above.
+**Pure Astra 6 generation**: three.js fighting, RPG exploration, and racing games, built entirely from code-composed assets. Compare with the new demos above.
 
 <table>
   <tr>
