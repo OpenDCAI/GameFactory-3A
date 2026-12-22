@@ -534,6 +534,15 @@ class StubHunyuan3DModel(_StubCloudModel):
     default_decimation_target = None
 
 
+class StubRodinModel(_StubCloudModel):
+    """Offline single-image slot for Hyper3D Rodin."""
+
+    provider = "rodin"
+    default_decimation_target = None
+    default_texture_size = None
+    default_strip_ground_plate = False
+
+
 class StubHi3DModel(_StubCloudModel):
     """Mimics `models.gen_3d_object.hi3d_model.Hi3DModel`."""
 
@@ -1145,6 +1154,7 @@ STUB_BACKENDS: dict[str, dict[str, Any]] = {
         "trellis2": StubTrellis2Model,
         "tripo": StubTripoModel,
         "meshy": StubMeshyModel,
+        "rodin": StubRodinModel,
         "hy3d": StubHunyuan3DModel,
         "hi3d": StubHi3DModel,
     },

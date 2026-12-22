@@ -13,6 +13,7 @@ Interchangeable backends fill the model slot (model_require.md R6):
 
     --backend trellis2   local TRELLIS.2 weights, needs a GPU        (default)
     --backend tripo      Tripo3D cloud API,  needs $TRIPO_API_KEY
+    --backend rodin      Hyper3D cloud API, needs $RODIN_API_KEY and upload approval
     --backend meshy      Meshy cloud API,    needs $MESHY_API_KEY
     --backend hy3d       TokenHub cloud API, needs $TOKENHUB_API_KEY
     --backend hi3d       TokenHub cloud API, needs $TOKENHUB_API_KEY
@@ -78,6 +79,7 @@ DEFAULT_TASKS = paths.collect_jsonl(TASK_KIND)
 BACKENDS: dict[str, tuple[str, str]] = {
     "trellis2": (DEFAULT_CKPT, "TRELLIS2_CKPT"),
     "tripo": ("v3.1-20260211", "TRIPO_MODEL"),
+    "rodin": ("Gen-2.5-Low", "RODIN_MODEL"),
     "meshy": ("latest", "MESHY_MODEL"),
     "hy3d": ("hy-3d-3.6", "HY3D_MODEL"),
     "hi3d": ("hi3d-3.0", "HI3D_MODEL"),
@@ -126,6 +128,10 @@ def load_model(
         from models.gen_3d_object.tripo_model import TripoModel
         print(f"[run] Using TripoModel (cloud API), model={ckpt}")
         return TripoModel(model_path=ckpt, device=device, **backend_kwargs)
+
+    if backend == "rodin":
+        from models.gen_3d_object.rodin_model import RodinModel
+        return RodinModel(model_path=ckpt, device=device, **backend_kwargs)
 
     if backend == "meshy":
         from models.gen_3d_object.meshy_model import MeshyModel
@@ -178,7 +184,12 @@ def _needs_model(task: dict) -> bool:
 def run_from_jsonl(tasks_path: str, operator, game_filter: str | None = None) -> list[dict]:
     """Iterate a jsonl file and run each task, optionally restricted to one game."""
     results = []
-    for task, game_id in paths.iter_tasks(tasks_path, game_filter=game_filter):
+    tasks = paths.iter_tasks(tasks_path, game_filter=game_filter)
+    if callable(getattr(getattr(operator, "model", None), "validate_settings", None)):
+        tasks = list(tasks)
+        count = operator.preflight_batch([task for task, _ in tasks])
+        print(f"[run] Preflight passed for {len(tasks)} tasks, up to {count} generations")
+    for task, game_id in tasks:
         if task.get("spec") is not None:
             source = f"spec={task['spec'].get('subject', '?')!r}"
         elif task.get("compose") is not None:
@@ -217,6 +228,9 @@ def main():
     parser.add_argument("--ckpt",      default=None,
                         help="Weights (trellis2) or model version id (cloud). "
                              "Precedence: this flag > env var > backend default")
+    parser.add_argument("--confirm-rodin-upload", choices=("trial", "personal"),
+                        help="Approve sending the selected images to Hyper3D with the public "
+                             "trial or spending personal credits for this run")
     parser.add_argument("--cache-dir", default=os.environ.get("AAAGF_API_CACHE"),
                         help="Cloud backends: reuse identical requests instead of "
                              "paying for them twice")
@@ -225,6 +239,8 @@ def main():
                              "topology (mesh-particle VFX); better than local decimation")
     parser.add_argument("--format",    default="glb", dest="output_format",
                         help="Cloud backends: output format (meshy also does fbx/obj/usdz)")
+    parser.add_argument("--rodin-texture-size", type=int, choices=(512, 1024, 2048),
+                        help="Rodin single image: texture short side in pixels (default: provider)")
     parser.add_argument("--timeout",   type=int, default=1800,
                         help="Cloud backends: seconds to wait for one task")
     parser.add_argument("--game",      default=None,
@@ -247,11 +263,16 @@ def main():
     parser.add_argument("--seed",      type=int, default=42)
     parser.add_argument("--decimation-target", type=int, default=None,
                         help="Target face count for the single-demo run. Maps to "
-                             "face_limit (Tripo), target_polycount (Meshy), or face_count (HY3D); "
+                             "face_limit (Tripo), target_polycount (Meshy), face_count (HY3D), "
+                             "or quality_override (Rodin); "
                              "ignored by Hi3D")
     args = parser.parse_args()
     if args.prompt is not None and args.backend not in ("tripo", "meshy", "hy3d"):
         parser.error("--prompt requires --backend tripo, meshy or hy3d")
+    if args.confirm_rodin_upload and args.backend != "rodin":
+        parser.error("--confirm-rodin-upload requires --backend rodin")
+    if args.rodin_texture_size is not None and (args.backend != "rodin" or not args.image):
+        parser.error("--rodin-texture-size requires --backend rodin and --image")
     single_demo = bool(args.image or args.asset_path) or args.prompt is not None
 
     run_id = paths.new_run_id() if args.run_id == "auto" else args.run_id
@@ -276,6 +297,8 @@ def main():
                 "timeout": args.timeout,
                 "verbose": True,
             }
+        if args.backend == "rodin":
+            backend_kwargs["confirm_upload"] = args.confirm_rodin_upload
         model = load_model(ckpt, device=args.device, pipeline_type=args.pipeline_type,
                            backend=args.backend, **backend_kwargs)
 
@@ -290,7 +313,9 @@ def main():
             task["image_path"] = args.image
         else:
             task["prompt"] = args.prompt
-        if args.decimation_target:
+        if args.rodin_texture_size is not None:
+            task["texture_size"] = args.rodin_texture_size
+        if args.decimation_target or (args.backend == "rodin" and args.decimation_target is not None):
             task["decimation_target"] = args.decimation_target
         result = generate(task, operator)
         print(f"[run] Done: {result}")

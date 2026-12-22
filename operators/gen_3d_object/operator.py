@@ -33,6 +33,39 @@ class Gen3DObjectOperator:
         if self.output_dir is not None:
             self.output_dir.mkdir(parents=True, exist_ok=True)
 
+    @staticmethod
+    def _validate_source(inp: dict) -> None:
+        sources = sum(inp.get(key) is not None for key in ("asset_path", "spec", "compose"))
+        model_input = any(inp.get(key) is not None for key in ("image", "image_path", "prompt"))
+        if inp.get("spec") is not None and inp.get("compose") is not None:
+            raise ValueError("provide compose or spec, not both")
+        if sources + model_input > 1:
+            raise ValueError("Choose one object source: a model input, asset_path, or spec/compose")
+
+    def preflight_batch(self, inputs: list[dict]) -> int:
+        """Check the selected batch before the first potentially billable call."""
+        count = 0
+        for inp in inputs:
+            try:
+                count += self._preflight(inp)
+            except (ValueError, TypeError, OSError) as exc:
+                raise ValueError(f"Preflight failed for {inp.get('task_id', '?')}: {exc}") from exc
+        return count
+
+    def _preflight(self, inp: dict) -> bool:
+        """Validate local sources and model settings without writing or submitting."""
+        self._validate_source(inp)
+        if inp.get("asset_path") is not None:
+            from .funcs.load.asset_import import check_glb
+            check_glb(paths.resolve_input_path(inp["asset_path"]))
+            return False
+        if inp.get("spec") is not None or inp.get("compose") is not None:
+            return False
+        from .funcs.model.generate_object import model_inputs
+        _, settings = model_inputs(self.model, inp)
+        self.model.validate_settings(**settings)
+        return True
+
     def run(self, inp: dict) -> dict:
         """Write one asset and return its glb_path, task identity and elapsed_sec.
 
@@ -45,12 +78,8 @@ class Gen3DObjectOperator:
         source = inp.get("asset_path")
         spec = inp.get("spec")
         compose = inp.get("compose")
-        if spec is not None and compose is not None:
-            raise ValueError("provide compose or spec, not both")
+        self._validate_source(inp)
         code_input = spec is not None or compose is not None
-        model_input = any(inp.get(key) is not None for key in ("image", "image_path", "prompt"))
-        if sum((source is not None, code_input, model_input)) > 1:
-            raise ValueError("Choose one object source: a model input, asset_path, or spec/compose")
 
         task_id = inp.get("task_id", f"task_{int(time.time())}")
         if self.output_dir is None:
@@ -112,4 +141,6 @@ class Gen3DObjectOperator:
 
     def run_batch(self, inputs: list[dict]) -> list[dict]:
         """Run a list of input dicts sequentially and return results."""
+        if callable(getattr(self.model, "validate_settings", None)):
+            self.preflight_batch(inputs)
         return [self.run(inp) for inp in inputs]

@@ -205,6 +205,14 @@ def classify_http_error(status: int, body: Any, *,
         task_id=task_id, payload=body)
 
 
+def remaining_time(deadline: float) -> float:
+    """Shared monotonic budget across calls, retries and polling."""
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise CloudTaskTimeout("Cloud task deadline reached")
+    return remaining
+
+
 class CloudAPIClient:
     """
     Thin retrying HTTP client for one provider.
@@ -220,6 +228,8 @@ class CloudAPIClient:
         user_agent:   Sent as-is; helps providers attribute traffic.
         redact_errors: Omit URLs, provider bodies and transport details from errors and retry logs.
         allow_redirects: Whether requests may follow redirects.
+        deadline: Optional absolute monotonic cutoff for requests and backoff.
+        error_classifier: Provider-specific mapping for non-success HTTP responses.
     """
 
     def __init__(
@@ -235,6 +245,8 @@ class CloudAPIClient:
         user_agent: str = "3AGameFactory/0.1 (+https://github.com/OpenDCAI/GameFactory-3A)",
         redact_errors: bool = False,
         allow_redirects: bool = True,
+        deadline: Optional[float] = None,
+        error_classifier: Callable[[int, Any], CloudAPIError] = classify_http_error,
     ):
         self.base_url = base_url.rstrip("/")
         self._api_key = api_key
@@ -246,6 +258,8 @@ class CloudAPIClient:
         self.user_agent = user_agent
         self.redact_errors = redact_errors
         self.allow_redirects = allow_redirects
+        self.deadline = deadline
+        self.error_classifier = error_classifier
         self._session = None
 
     # -- session ---------------------------------------------------------------
@@ -308,10 +322,14 @@ class CloudAPIClient:
 
         last: Optional[CloudAPIError] = None
         for attempt in range(self.max_retries + 1):
+            timeout = self.timeout
+            if self.deadline is not None:
+                timeout = min(timeout, remaining_time(self.deadline))
+            retry_after = None
             try:
                 resp = self.session.request(
                     method, url, json=json_body, files=files, data=data,
-                    params=params, timeout=self.timeout, **request_options,
+                    params=params, timeout=timeout, **request_options,
                 )
             except (requests.ConnectionError, requests.Timeout) as e:
                 detail = type(e).__name__ if self.redact_errors else str(e)
@@ -340,7 +358,7 @@ class CloudAPIClient:
                     body: Any = resp.json()
                 except ValueError:
                     body = resp.text
-                err = classify_http_error(resp.status_code, body)
+                err = self.error_classifier(resp.status_code, body)
                 if self.redact_errors:
                     err = type(err)(f"{method} {label} returned HTTP {resp.status_code}",
                                     status=resp.status_code)
@@ -348,7 +366,7 @@ class CloudAPIClient:
                     raise err
                 last = err
                 retry_after = resp.headers.get("Retry-After")
-                if retry_after:
+                if retry_after and self.deadline is None:
                     try:
                         time.sleep(min(float(retry_after), 60.0))
                     except ValueError:
@@ -356,6 +374,10 @@ class CloudAPIClient:
 
             if attempt < self.max_retries:
                 delay = self.backoff * (2 ** attempt)
+                if self.deadline is not None and retry_after and retry_after.strip().isdecimal():
+                    delay = max(delay, float(retry_after))
+                if self.deadline is not None and delay >= remaining_time(self.deadline):
+                    raise CloudTaskTimeout("Retry would exceed the cloud task deadline")
                 logger.warning("[cloud_api] %s %s attempt %d/%d failed (%s); retrying in %.1fs",
                                method, label, attempt + 1, self.max_retries + 1, last, delay)
                 time.sleep(delay)
@@ -400,6 +422,7 @@ def poll_task(
     state_key: str = "status",
     progress_key: str = "progress",
     verbose: bool = False,
+    deadline: Optional[float] = None,
 ) -> dict:
     """
     Block until a provider task reaches a terminal state (R9.6).
@@ -408,6 +431,7 @@ def poll_task(
         fetch:         Callable returning the decoded task object.
         task_id:       Only used for messages — every error carries it.
         timeout:       Wall-clock budget in seconds.
+        deadline:      Optional absolute monotonic deadline shared with the client.
         poll_interval: Seconds between polls.
         done_states:   States meaning success (compared case-insensitively).
         failed_states: States meaning failure.
@@ -425,7 +449,8 @@ def poll_task(
     """
     done = {s.lower() for s in done_states}
     failed = {s.lower() for s in failed_states}
-    deadline = time.time() + timeout
+    if deadline is None:
+        deadline = time.monotonic() + timeout
     last_progress = -1
 
     while True:
@@ -446,14 +471,15 @@ def poll_task(
                 f"task {task_id} ended as {state!r}: {_truncate(task)}",
                 task_id=task_id, payload=task)
 
-        remaining = deadline - time.time()
+        remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise CloudTaskTimeout(
                 f"task {task_id} still {state!r} after {timeout:.0f}s. It may still "
                 f"finish server-side — query it with the task id above, or raise "
                 f"`timeout=` on the model.",
                 task_id=task_id, payload=task)
-        time.sleep(min(poll_interval, remaining))
+        if poll_interval > 0:
+            time.sleep(min(poll_interval, remaining))
 
 
 # ── Response cache ────────────────────────────────────────────────────────────
