@@ -399,6 +399,66 @@ class TestGenCGVideoPipeline(unittest.TestCase):
             )
 
 
+class TestPaidSubmitIsSentOnce(unittest.TestCase):
+    """An unclear answer to the paid submit must not buy the clip again."""
+
+    BACKENDS = {
+        "seedance": ({"id": "task-1"},
+                     {"status": "succeeded", "content": {"video_url": "https://media.example/clip.mp4"}}),
+        "minimax-h3": ({"task_id": "task-1"}, {"status": "Success", "file_id": "file-1"},
+                       {"file": {"download_url": "https://media.example/clip.mp4"}}),
+    }
+
+    def setUp(self):
+        self.http = self.enterContext(mock.patch("requests.Session.request"))
+        self.enterContext(mock.patch("models.common.cloud_api.time.sleep"))
+
+    @staticmethod
+    def reply(status, body=None):
+        response = mock.Mock(ok=status < 400, status_code=status, headers={}, content=b"mp4")
+        response.json.return_value = body
+        return response
+
+    def infer(self, backend):
+        from models.gen_cg_video import MiniMaxH3Model, SeedanceModel, VideoGenerationInput
+
+        model = (SeedanceModel(api_key="offline") if backend == "seedance"
+                 else MiniMaxH3Model(runtime="api", api_key="offline"))
+        self.addCleanup(model.unload)
+        return model.infer(VideoGenerationInput("text_to_video", "The gates open.", 6))
+
+    def methods(self):
+        return [call.args[0] for call in self.http.call_args_list]
+
+    def test_unclear_submit_is_not_repeated(self):
+        import requests
+        from models.common import cloud_api
+
+        for backend in self.BACKENDS:
+            for answer in (requests.ReadTimeout("timed out"), requests.ConnectionError("reset"),
+                           self.reply(500), self.reply(503)):
+                with self.subTest(backend=backend, answer=answer):
+                    self.http.reset_mock()
+                    self.http.side_effect = [answer] * 4
+                    with self.assertRaises(cloud_api.CloudAPIServerError) as caught:
+                        self.infer(backend)
+                    self.assertEqual(self.methods(), ["POST"])
+                    self.assertIn("accepted and billed", str(caught.exception))
+
+    def test_rate_limited_submit_and_failed_poll_are_still_retried(self):
+        import requests
+
+        for backend, (submitted, *rest) in self.BACKENDS.items():
+            with self.subTest(backend=backend):
+                self.http.reset_mock()
+                self.http.side_effect = [
+                    self.reply(429), self.reply(200, submitted), requests.ReadTimeout("timed out"),
+                    *(self.reply(200, body) for body in rest), self.reply(200),
+                ]
+                self.assertEqual(self.infer(backend), b"mp4")
+                self.assertEqual(self.methods(), ["POST", "POST"] + ["GET"] * (len(rest) + 2))
+
+
 class TestHappyWanOffline(unittest.TestCase):
     """Exercise the provider protocol with a temporary cache and no network."""
 
@@ -484,7 +544,7 @@ class TestHappyWanOffline(unittest.TestCase):
         self.http.side_effect = [self.submitted, self.reply(task_status="RUNNING"),
                                  self.done, requests.Timeout("download"), self.done, self.video]
         with mock.patch.object(cloud_api, "time") as clock, self.assertRaises(cloud_api.CloudTaskTimeout):
-            clock.time.side_effect = [0, 2]
+            clock.monotonic.side_effect = [0, 2]
             self.model(timeout=1).infer(self.request)
         with mock.patch("models.common.task_recovery.time.time", return_value=cloud_api.time.time() + 25 * 3600):
             with self.assertRaisesRegex(cloud_api.CloudTaskFailed, "expired"):

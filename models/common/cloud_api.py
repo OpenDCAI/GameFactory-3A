@@ -296,6 +296,7 @@ class CloudAPIClient:
         data: Optional[dict] = None,
         params: Optional[dict] = None,
         expect_json: bool = True,
+        billed: bool = False,
     ) -> Any:
         """
         Perform one API call, retrying retryable failures (R9.9).
@@ -307,6 +308,9 @@ class CloudAPIClient:
             files/data:  multipart payload (`requests` semantics).
             params:      Query string.
             expect_json: Parse the response as JSON; otherwise return `bytes`.
+            billed:      The request starts a paid task. Only a 429 is retried: after
+                         a timeout, a dropped connection or a 5xx the task may
+                         already be running, and a retry would buy it again.
 
         Returns:
             Parsed JSON (dict / list) or raw `bytes`.
@@ -365,12 +369,19 @@ class CloudAPIClient:
                 if not err.retryable:
                     raise err
                 last = err
-                retry_after = resp.headers.get("Retry-After")
+                if not billed or err.status == 429:
+                    retry_after = resp.headers.get("Retry-After")
                 if retry_after and self.deadline is None:
                     try:
                         time.sleep(min(float(retry_after), 60.0))
                     except ValueError:
                         pass
+
+            if billed and last.status != 429:
+                raise type(last)(
+                    f"{last}. The task may have been accepted and billed: check it "
+                    "with the provider before submitting again.",
+                    status=last.status, payload=last.payload)
 
             if attempt < self.max_retries:
                 delay = self.backoff * (2 ** attempt)
