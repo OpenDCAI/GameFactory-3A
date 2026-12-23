@@ -153,6 +153,7 @@ rather than silently routing the request to a different model.
 | HappyWan and HappyWan Prime cloud API | yes | yes | yes | yes | Cloud generation through Alibaba Cloud Model Studio |
 | MiniMax Hailuo 2.3 API | yes | yes | no | no | Cloud T2V and I2V only |
 | MiniMax H3 local / ComfyUI | yes | yes | yes | yes | Local controlled generation with substantial hardware and storage |
+| loopling cloud API | yes | by model | by model | by model | Cloud generation with video models from several providers through one key |
 
 Choose the route deliberately. Cloud calls may cost credits; the local MiniMax
 path needs a capable NVIDIA GPU, a compatible CUDA/PyTorch stack, large RAM/VRAM,
@@ -167,9 +168,10 @@ before the first call **pause and follow *Paid cloud backend* in
 (<https://console.volcengine.com/ark> for Seedance,
 <https://modelstudio.console.alibabacloud.com/> for HappyWan,
 <https://platform.minimax.io/user-center/basic-information/interface-key> for
-MiniMax), state the estimated cost as clips × duration × resolution including
-retries, ask the user to buy access and supply `ARK_API_KEY`, `DASHSCOPE_API_KEY`, or
-`MINIMAX_API_KEY`, and wait for an explicit answer.
+MiniMax, <https://loopling.ai/developers/keys> for loopling),
+state the estimated cost as clips × duration × resolution including
+retries, ask the user to buy access and supply `ARK_API_KEY`, `DASHSCOPE_API_KEY`,
+`MINIMAX_API_KEY`, or `LOOPLING_API_KEY`, and wait for an explicit answer.
 
 ## Common CLI usage
 
@@ -361,6 +363,42 @@ Relevant controls include
 `MINIMAX_REF_IMAGE_SIZE`. Keep downloaded checkpoints outside source control,
 for example under `<REPO_PATH>/third_party/` or a configured Hugging Face cache.
 
+## loopling cloud API
+
+[loopling](https://loopling.ai/developers) serves video models from several
+providers through one API. Create a key at <https://loopling.ai/developers/keys>;
+this takes one completed top-up.
+
+```bash
+bash scripts/asset_env_setup/cg_video/cloud_api_install.sh
+export LOOPLING_API_KEY="your-api-key"
+
+python pipeline/assets_gen/gen_cg_video/run.py \
+  --backend loopling \
+  --ckpt seedance-2.0-mini \
+  --mode first_frame_to_video \
+  --first-frame /absolute/path/first.png \
+  --prompt "The gates open." \
+  --duration-sec 5 \
+  --resolution 720p
+```
+
+`--ckpt` overrides `LOOPLING_MODEL` (default `seedance-2.0-mini`). The public list
+<https://loopling.ai/v1/models> holds every model on sale with its rates,
+resolutions, durations, ratios and inputs. The wrapper reads it before a new clip
+and stops, before any upload, at a setting the model does not offer. A first frame
+sets the shape through the `adaptive` ratio; pass `--ratio` for a model without it.
+Other tasks default to 16:9. The shared seed is forwarded.
+
+Images are uploaded to loopling and kept there for 7 days after their last use.
+Each clip request carries `metadata: {"client": "3AGameFactory"}` and nothing about
+the user.
+
+If a run stops, start the same command again with the same key and cache. An
+accepted clip is collected at no extra cost, and a submission that got no clear
+answer is repeated under its first idempotency key. A failed clip is not charged.
+The wait lasts until the deadline the API sets for the clip, even beyond `--timeout`.
+
 ## Tests, QA, and cost controls
 
 Run a free contract check first:
@@ -369,6 +407,7 @@ Run a free contract check first:
 python test/harness/smoke.py --kind cg_video --backend seedance
 python test/harness/smoke.py --kind cg_video --backend minimax-h3
 python test/harness/smoke.py --kind cg_video --backend happywan
+python test/harness/smoke.py --kind cg_video --backend loopling
 ```
 
 Use `<REPO_PATH>/test/test_cg_video_gen.py` for real API or local checkpoint generation only

@@ -24,6 +24,7 @@ classification, response cache, submit → poll → download) lives in
 | `gen_cg_video` | `SeedanceModel` | `gen_cg_video/seedance_model.py` | cloud API | `$ARK_API_KEY` + `scripts/asset_env_setup/cg_video/cloud_api_install.sh` |
 | `gen_cg_video` | `HappyWanModel` | `gen_cg_video/happywan_model.py` | cloud API | `$DASHSCOPE_API_KEY`, `$HAPPYWAN_WORKSPACE_ID` and `$HAPPYWAN_REGION` |
 | `gen_cg_video` | `MiniMaxH3Model` | `gen_cg_video/minimax_h3_model.py` | cloud API + local pruned INT8 | `$MINIMAX_API_KEY` or `scripts/asset_env_setup/cg_video/minimax_h3_install.sh` |
+| `gen_cg_video` | `LooplingModel` | `gen_cg_video/loopling_model.py` | cloud API | `$LOOPLING_API_KEY` + `scripts/asset_env_setup/cg_video/cloud_api_install.sh` |
 | `gen_image` | `QwenEditModel` | `gen_image/qwen_edit_model.py` | local weights | GPU |
 | `gen_image` | `SeedreamModel` | `gen_image/seedream_model.py` | cloud API | `$ARK_API_KEY` + `scripts/asset_env_setup/image/cloud_api_install.sh` |
 | `gen_image` | `SDXLTurboModel` | `gen_image/sdxl_turbo.py` | local weights | GPU; concept art only, not game output |
