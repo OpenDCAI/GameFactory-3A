@@ -48,8 +48,8 @@ def find_project_file(
     return matches[0] if matches else None
 
 
-def copy_glb(source: Path, target: Path) -> None:
-    """Check the GLB header and copy the original without remeshing."""
+def check_glb(source: Path) -> None:
+    """Check a local GLB without staging it."""
     from models.common.glb_utils import is_glb
 
     if source.suffix.lower() != ".glb":
@@ -58,6 +58,11 @@ def copy_glb(source: Path, target: Path) -> None:
         header = stream.read(12)
     if not is_glb(header) or int.from_bytes(header[8:12], "little") != source.stat().st_size:
         raise ValueError(f"Invalid GLB header or file length: {source}")
+
+
+def copy_glb(source: Path, target: Path) -> None:
+    """Check the GLB header and copy the original without remeshing."""
+    check_glb(source)
     if source.resolve() != target.resolve():
         shutil.copyfile(source, target)
 

@@ -64,9 +64,15 @@ including retries, before any paid run.
 | --- | --- | --- |
 | Tripo | `tripo` | Image or text to GLB. |
 | Meshy | `meshy` | Image or text, with direct FBX, OBJ and USDZ output. |
+| [Rodin](../../../models/README.md#rodin-image-to-glb) | `rodin` | One approved image to GLB via Hyper3D. Confirm upload and key mode. Use only non-sensitive images for the shared trial. |
 | Hunyuan3D (HY3D) | `hy3d` | Image or text via TokenHub. |
 | Hi3D | `hi3d` | Single image via TokenHub. Ignores `--decimation-target`. |
 | TRELLIS.2 | `trellis2` | Run on a local GPU (the default). |
+
+Rodin keeps the original GLB by default. If you opt into floor removal with
+`strip_ground_plate`, check for missing bottom faces around UV seams.
+Use a private cache and keep trial task identifiers private. Review the
+selected task list before confirming any batch upload.
 
 For image input, frame the whole subject against a clean background. Check that
 character rigs support the intended motion. Install `trimesh` for automatic floor removal.

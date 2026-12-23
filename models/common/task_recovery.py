@@ -21,6 +21,7 @@ class PendingTaskStore:
 
     def __init__(self, root: Path, key: str):
         self.key = key
+        self.ready_for_download = False
         self.path = root / "pending" / f"{key}.json"
         self.lock_path = self.path.with_suffix(".lock")
 
@@ -98,6 +99,7 @@ class PendingTaskStore:
         if (max_age is not None and isinstance(created_at, (int, float))
                 and time.time() - created_at >= max_age):
             raise self._terminal_error(task_id, "expired")
+        self.ready_for_download = record.get("ready_for_download") is True
         return task_id
 
     def mark_terminal(self, task_id: str, status: str) -> CloudTaskFailed:
@@ -112,9 +114,12 @@ class PendingTaskStore:
         except OSError as exc:
             raise self._error("Could not record the paid submission before dispatch") from exc
 
-    def save(self, task_id: str, *, terminal_status: str | None = None) -> None:
+    def save(self, task_id: str, *, terminal_status: str | None = None,
+             ready_for_download: bool = False) -> None:
         record = {"version": 1, "scope": self.key, "task_id": task_id,
                   "created_at": time.time()}
+        if ready_for_download:
+            record["ready_for_download"] = True
         if terminal_status is not None:
             record["terminal_status"] = terminal_status
         try:

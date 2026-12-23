@@ -17,6 +17,7 @@ classification, response cache, submit → poll → download) lives in
 |------|-------|------|------|-------|
 | `gen_3d_object` | `Trellis2Model` | `gen_3d_object/trellis_2_model.py` | local weights | GPU + the o-voxel extension |
 | `gen_3d_object` | `TripoModel` | `gen_3d_object/tripo_model.py` | cloud API | `$TRIPO_API_KEY` + `scripts/asset_env_setup/3d_object/cloud_api_install.sh` |
+| `gen_3d_object` | [`RodinModel`](#rodin-image-to-glb) | `gen_3d_object/rodin_model.py` | cloud API | `$RODIN_API_KEY` + `scripts/asset_env_setup/3d_object/cloud_api_install.sh` |
 | `gen_3d_object` | `MeshyModel` | `gen_3d_object/meshy_model.py` | cloud API | `$MESHY_API_KEY` + `scripts/asset_env_setup/3d_object/cloud_api_install.sh` |
 | `gen_3d_scene` | `WorldMirrorModel` | `gen_3d_scene/world_mirror_model.py` | local weights | GPU |
 | `gen_3d_scene` | `WorldPlayModel` | `gen_3d_scene/world_play_model.py` | local weights | GPU + a checkout of HY-WorldPlay |
@@ -43,10 +44,10 @@ between the rigging and motion-generation stages. Their repositories, weights,
 caches and test assets are external runtime data; only these wrappers and the
 reproducible setup scripts belong in Git.
 
-All three `gen_3d_object` backends expose the same
+All `gen_3d_object` backends expose the same
 `infer_and_save(image, output_path, seed, decimation_target, texture_size)`, so
 `Gen3DObjectOperator` swaps between them without changing (R6). Pick one with
-`python pipeline/assets_gen/gen_3d_object/run.py --backend {trellis2,tripo,meshy}`.
+`python pipeline/assets_gen/gen_3d_object/run.py --backend {trellis2,tripo,meshy,hy3d,hi3d,rodin}`.
 
 | | Tripo | Meshy |
 |---|---|---|
@@ -68,6 +69,70 @@ source that backs the geometry wrapper; see its README for what was changed.
 cannot express "infinitely far", so they place sky at a finite depth that no
 threshold separates from real surface, and it gets meshed into a curtain over
 the scene. Only segmentation finds it.
+
+## Rodin image to GLB
+
+Use [Rodin Gen-2.5](https://docs.hyper3d.ai/en/api-specification/rodin-gen2-5)
+to turn one reference image per task into a textured GLB without local weights.
+TRELLIS.2 remains the default. Check the integration offline first.
+
+```sh
+bash scripts/asset_env_setup/3d_object/cloud_api_install.sh
+python test/harness/smoke.py --kind 3d_object --backend rodin
+python test/test_rodin.py
+```
+
+Only select Rodin after approval to upload the image to Hyper3D. For a batch,
+review all selected images and agree on the estimated cost before running it.
+Keep credentials in the process environment, outside chat, JSONL and source control.
+
+- For personal use, set `RODIN_API_KEY` privately using the
+  [API dashboard](https://hyper3d.ai/workspace/api-dashboard). Generation may
+  spend credits. Once approved, run the example below.
+- For evaluation, explicitly set `RODIN_API_KEY=vibecoding` for that invocation
+  and change the approval to `--confirm-rodin-upload trial`. The
+  [public test key](https://github.com/DeemosTech/rodin3d-skills/blob/main/skills/rodin3d-skill/SKILL.md#free-test-key)
+  is shared and has usage and rate limits. Use only non-sensitive images.
+  Keep raw task IDs and private checkpoints out of logs and shared artifacts.
+  Trial runs expose a local reference in place of the provider UUID.
+  Availability can change. Check usage rights before publishing assets.
+- On a cache miss, a missing or blank key fails locally per R9.7. Approval must
+  match the configured key. No failure switches modes. If the trial is limited,
+  check for an existing task before choosing a personal key and approving a retry.
+
+```sh
+python pipeline/assets_gen/gen_3d_object/run.py --backend rodin \
+    --image reference.png --task-id crate --out-dir ./generated \
+    --cache-dir .tmp/rodin-cache --confirm-rodin-upload personal
+```
+
+This writes `generated/crate.glb`. The default tier is `Gen-2.5-Low`.
+Use `--ckpt Gen-2.5-Extreme-Low` for simpler assets. Both accept seeds from 0
+to 65535 and an optional `--decimation-target` from 500 to 1000000 faces.
+Use `--rodin-texture-size` for one image or `texture_size` in JSONL to request
+512, 1024 or 2048 pixels. Omit the field for the provider default. This backend
+does not enable HighPack. Text-only input and `--low-poly` are unsupported.
+The operator preserves the GLB by default because UV seams can make a valid
+base look like an isolated floor. Set `strip_ground_plate: true` in a task
+only if you want heuristic cleanup. Inspect the result afterward.
+
+For a batch, select a reviewed JSONL with `--tasks`. The runner checks image
+decoding, local GLB headers and generation parameters before the first upload.
+The count is an upper bound because cache hits skip generation. This check
+cannot predict cloud failures or validate the results of procedural tasks.
+
+Use a private cache per project. Keep the same cache for retries. Completed
+trial and personal results are separate. When offline without a key, select
+the source explicitly if both results exist. An older unscoped result is
+marked unknown. A different cache directory starts fresh and can cost credits.
+
+Generation is submitted once. Allow more than five seconds for the initial
+poll and enough time for the entire task. Timeout does not cancel server work.
+After every job is confirmed done, rerunning with the same key and cache
+can resume an interrupted download. Earlier interruptions require checking
+the task privately before removing the pending record to authorize a new
+submission. Subscription keys and signed URLs are never saved. Without a
+cache, a rerun can submit a new billable task.
 
 ## Sub-modules
 

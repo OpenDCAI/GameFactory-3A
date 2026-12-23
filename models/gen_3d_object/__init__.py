@@ -9,6 +9,7 @@ Single-asset 3D generation backends. All of them satisfy the same slot in
 | class          | file                 | kind                        |
 |----------------|----------------------|-----------------------------|
 | `Trellis2Model`| `trellis_2_model.py` | local weights, GPU          |
+| `RodinModel`   | `rodin_model.py`     | cloud API (Hyper3D)         |
 | `TripoModel`   | `tripo_model.py`     | cloud API (Tripo3D)         |
 | `MeshyModel`   | `meshy_model.py`     | cloud API (Meshy)           |
 | `Hunyuan3DModel` | `hunyuan3d_model.py` | cloud API (Tencent TokenHub) |
@@ -25,9 +26,10 @@ from typing import Any
 from .hi3d_model import Hi3DModel
 from .hunyuan3d_model import Hunyuan3DModel
 from .meshy_model import MeshyModel
+from .rodin_model import RodinModel
 from .tripo_model import TripoModel
 
-__all__ = ["Hi3DModel", "Hunyuan3DModel", "MeshyModel", "TripoModel", "Trellis2Model"]
+__all__ = ["Hi3DModel", "Hunyuan3DModel", "MeshyModel", "RodinModel", "TripoModel", "Trellis2Model"]
 
 
 def __getattr__(name: str) -> Any:
