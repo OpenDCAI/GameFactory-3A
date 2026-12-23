@@ -1,0 +1,9 @@
+Create a 65-second Blender cinematic. Open on the supplied 3D parts laid out beside the words “A swordsman duels a mech. A timekeeper freezes the clash.” At the snap of a finger, cut to a ruined harbour as the swordsman’s mechanical arm locks into place.
+
+Follow a flying greatsword as it knocks his blade aside and spins back towards a pilot. A towering mech assembles around her. Keep her face in view as the mech catches the greatsword by the hilt. Give the swordsman quick aerial strikes and the mech slow, heavy counters.
+
+A timekeeper steps through the fog, lantern in one hand and pocket watch in the other. The instant his thumb presses the crown, the blades meet and sparks fly. Freeze everything on that frame. Only the camera moves as it circles the fighters and the sparks hanging between them. As the orbit ends, he blows out the lantern. Reveal “GameFactory-3A” above “COMBINE” in the dark.
+
+Use my assets first. Fill gaps with Quaternius characters, mechs, weapons and combat clips or Poly Haven’s lantern and pocket watch. Model the rest. Work on editable copies, match scale and attachment points to the rigs, and retarget the clips to each fighter.
+
+I’d like the editable .blend file, a 24 fps MP4 and the asset sources and licences. Include a replay from another angle so I can see the sword fly freely until the catch, then stay in the mech’s grip without slipping. Show the thumb press and blade contact in synchronised close-ups. Recheck both moments after edits and flag any issues.
