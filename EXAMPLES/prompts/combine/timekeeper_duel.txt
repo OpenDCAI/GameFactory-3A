@@ -1,0 +1,15 @@
+Create a 65-second Blender cinematic. Open on the supplied 3D parts laid out beside the words “A swordsman duels a mech. A timekeeper freezes the clash.” At the snap of a finger, cut to a ruined harbour as the swordsman’s mechanical arm locks into place.
+
+Follow a flying greatsword as it knocks his blade aside and spins back towards a pilot. A towering mech assembles around her. Keep her face in view as the mech catches the greatsword by the hilt. Give the swordsman quick aerial strikes and the mech slow, heavy counters.
+
+A timekeeper steps through the fog, lantern in one hand and pocket watch in the other. The instant his thumb presses the crown, the blades meet and sparks fly. Freeze everything on that frame. Only the camera moves as it circles the fighters and the sparks hanging between them. As the orbit ends, he blows out the lantern. Reveal “GameFactory-3A” above “COMBINE” in the dark.
+
+Use the assets I’ve supplied first, then draw from our Scene Library at https://huggingface.co/datasets/czkk566/scene-library (all paths below are relative to the dataset root).
+
+Turn the timber pier in scenes/editable/code-processed/water-and-coasts/breakwater-light.glb into a ruined quay beneath the lighthouse. Cast avatars/editable/code-processed/fantasy/kaykit-knight.glb as the swordsman and adapt the welding arm from avatars/editable/code-processed/robots/gobkit-weld-arm-bot.glb to replace his shield arm. Keep his 1H_Sword and use a separate copy of the alternate 2H_Sword (mesh index 7) as the flying greatsword.
+
+Build the mech from avatars/editable/code-processed/robots/gobkit-truck-titan.glb and split its armour into moving plates that lock around the pilot from avatars/editable/code-processed/fantasy/gobkit-lady-knight.glb without covering her face. For the timekeeper, give avatars/editable/code-processed/fantasy/kaykit-mage.glb a lantern (https://polyhaven.com/a/Lantern_01) and a pocket watch (https://polyhaven.com/a/pocket_watch) in place of his wand and spellbook.
+
+Work on editable copies, check the scale and attachment points, and retarget the knight’s combat clips to each fighter. Use Quaternius for any missing moves and model the remaining parts.
+
+I’d like the editable .blend file, a 24 fps MP4 and the asset sources and licences. Include a replay from another angle so I can see the sword fly freely until the catch, then stay in the mech’s grip without slipping. Show the thumb press and blade contact in synchronised close-ups. Recheck both moments after edits and flag any issues.
