@@ -12,6 +12,7 @@ self-contained GLB for three.js.
 | --- | --- |
 | A licensed model matches the brief and budget | [Reuse the model](#reuse-a-model) after checking scale, facing and motion. |
 | Exact dimensions or independent movement | [Build from a spec](#build-from-a-spec). Give each moving part its own node. |
+| Local motion or edits on an existing mesh | [Choose a local mesh strategy](#local-motion-and-mesh-edits). |
 | An organic shape, such as a face or creature | [Generate the whole form](#generate-from-a-reference) from a complete reference. |
 | Equipment that must fit a character | Measure the body first, then [fit each piece](composition_examples.md#character-and-garment-motion) to the relevant bone or node. |
 
@@ -52,6 +53,17 @@ Resolve import errors before review.
 4. Build with `build_code_asset` and keep strict validation on. Fix failed
    checks and inspect warnings about disconnected parts, reversed faces or
    orientation. If automatic revision stops, read `stop_reason` before retrying.
+
+## Local motion and mesh edits
+
+Keep the original mesh when only motion changes. Choose an `operation`:
+
+- **Rigid part:** Use `pose_mesh_part` with a separate node, a correct pivot, and anchor/local transforms.
+- **Local deformation:** Use `deform_mesh` with masked vertex offsets from the rest mesh; do not accumulate offsets.
+- **Existing skin:** Use `skin_mesh` with existing weights and inverse-bind-adjusted joint matrices. For new rigs or clips, see [Motion Generation](../motion/SKILL.md).
+- **Surface replacement:** Sample and rebuild with `sample_sections` and `reconstruct_sections` at matching depth quantization, then place aligned patches with `replace_mesh_regions` (no seam welding).
+
+[`Edit3DObjectOperator`](../../../operators/edit_3d_object/operator.py) returns a path to mesh JSON, not a GLB or clip. Recompute invalidated normals and tangents, then check rest and extreme poses in the engine.
 
 ## Generate from a reference
 

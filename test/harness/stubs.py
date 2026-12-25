@@ -1197,6 +1197,7 @@ STUB_OPERATOR_KWARGS: dict[str, Any] = {
     },
     "3d_object": lambda model_key=None: {
         "model": STUB_BACKENDS["3d_object"][model_key or "trellis2"]()},
+    "edit_3d_object": dict,
     "tpose": lambda model_key=None: {
         "gen_model": STUB_BACKENDS["tpose"][model_key or "qwen_edit"](),
         "mask_model": StubRMBGModel()},
@@ -1265,6 +1266,7 @@ def build_operator(task_kind: str, run_id: str = "_smoke",
 #: task_kind -> (module path, class name)
 OPERATOR_LOCATION: dict[str, tuple[str, str]] = {
     "3d_object": ("operators.gen_3d_object.operator", "Gen3DObjectOperator"),
+    "edit_3d_object": ("operators.edit_3d_object.operator", "Edit3DObjectOperator"),
     "tpose": ("operators.gen_tpose_image.operator", "GenTPoseImageOperator"),
     "3d_scene": ("operators.gen_3d_scene.operator", "Gen3DSceneOperator"),
     "motion": ("operators.gen_motion.operator", "GenMotionOperator"),

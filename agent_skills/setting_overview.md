@@ -75,7 +75,7 @@ asks for multiple independent deliverables.
 
 | Work | Read first | Then read when needed |
 |---|---|---|
-| Generate or select a 3D object | `<REPO_PATH>/agent_skills/asset_qa/3d_object/SKILL.md` | `<REPO_PATH>/agent_skills/asset_qa/3d_object/orientation_review.md` for imported mesh facing and scale |
+| Generate, select, or locally edit a 3D object (including local motion) | `<REPO_PATH>/agent_skills/asset_qa/3d_object/SKILL.md` | `<REPO_PATH>/agent_skills/asset_qa/3d_object/orientation_review.md` for imported mesh facing and scale |
 | Generate a 3D scene | `<REPO_PATH>/agent_skills/asset_qa/3d_scene/SKILL.md` | the selected engine API after the scene strategy is chosen |
 | Rig, generate, fetch, or retarget motion | `<REPO_PATH>/agent_skills/asset_qa/motion/SKILL.md` | the selected engine API before importing the motion |
 | Prepare a character image or T-pose | `<REPO_PATH>/agent_skills/asset_qa/image/SKILL.md` | the selected 3D-object or motion skill after preprocessing |
