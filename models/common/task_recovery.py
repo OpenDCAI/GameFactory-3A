@@ -22,6 +22,7 @@ class PendingTaskStore:
     def __init__(self, root: Path, key: str):
         self.key = key
         self.ready_for_download = False
+        self.idempotency_key: str | None = None
         self.path = root / "pending" / f"{key}.json"
         self.lock_path = self.path.with_suffix(".lock")
 
@@ -89,6 +90,9 @@ class PendingTaskStore:
                 or record.get("scope") != self.key):
             raise self._error("Invalid accepted-task checkpoint")
         if record.get("submission_uncertain") is True:
+            if record.get("idempotency_key"):
+                self.idempotency_key = record["idempotency_key"]
+                return None
             raise self._error("The paid submission may have been accepted without a task ID")
         if not isinstance(record.get("task_id"), str) or not record["task_id"].strip():
             raise self._error("Invalid accepted-task checkpoint")
@@ -106,9 +110,15 @@ class PendingTaskStore:
         self.save(task_id, terminal_status=status)
         return self._terminal_error(task_id, status)
 
-    def begin_submission(self) -> None:
-        """Record a paid dispatch before sending it, in case its reply is lost."""
+    def begin_submission(self, *, idempotency_key: str | None = None) -> None:
+        """Record a paid dispatch before sending it, in case its reply is lost.
+
+        With the provider's idempotency key on record, ``load`` hands the key back
+        so the caller can repeat the same submission without paying twice.
+        """
         record = {"version": 1, "scope": self.key, "submission_uncertain": True}
+        if idempotency_key is not None:
+            record["idempotency_key"] = idempotency_key
         try:
             _atomic_write(self.path, json.dumps(record).encode("utf-8"))
         except OSError as exc:
