@@ -61,6 +61,7 @@ import os
 import sys
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -564,13 +565,15 @@ class TestLooplingOffline(unittest.TestCase):
     def setUp(self):
         from models.gen_cg_video import VideoGenerationInput
 
-        self.cache = self.enterContext(tempfile.TemporaryDirectory())
-        self.enterContext(mock.patch.dict(os.environ, {"LOOPLING_API_KEY": "offline"}))
-        self.enterContext(mock.patch("requests.Session.request", autospec=True, side_effect=self.serve))
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.cache = stack.enter_context(tempfile.TemporaryDirectory())
+        stack.enter_context(mock.patch.dict(os.environ, {"LOOPLING_API_KEY": "offline"}))
+        stack.enter_context(mock.patch("requests.Session.request", autospec=True, side_effect=self.serve))
         self.now = 0.0
-        self.sleep = self.enterContext(mock.patch("models.common.cloud_api.time.sleep", side_effect=self.advance))
+        self.sleep = stack.enter_context(mock.patch("models.common.cloud_api.time.sleep", side_effect=self.advance))
         for clock in ("models.common.cloud_api.time.monotonic", "models.gen_cg_video.loopling_model.monotonic"):
-            self.enterContext(mock.patch(clock, side_effect=lambda: self.now))
+            stack.enter_context(mock.patch(clock, side_effect=lambda: self.now))
         self.request = VideoGenerationInput("text_to_video", "The gates open.", 5)
         limits = {"resolutions": ["480p", "720p"], "aspect_ratios": ["16:9", "9:16", "adaptive"],
                   "duration_seconds": {"min": 4, "max": 15}, "references": {"images": 9},
