@@ -50,8 +50,9 @@ from __future__ import annotations
 import json
 import math
 import struct
+from bisect import bisect_left
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any, Sequence
 
 #: glTF component types used here.
 _FLOAT = 5126
@@ -71,7 +72,7 @@ Vec3 = tuple[float, float, float]
 #: three times per build — bounds, triangle estimate, then the write — and a
 #: composition may place the same generated part more than once. Decoding is
 #: the one part of this module whose cost is not trivial.
-_MESH_CACHE: dict[str, dict[str, Any]] = {}
+_MESH_CACHE: dict[str, dict[tuple[float, ...], dict[str, Any]]] = {}
 
 
 def load_mesh_asset(source: str, trim: Sequence[float] | None = None
@@ -102,8 +103,8 @@ def load_mesh_asset(source: str, trim: Sequence[float] | None = None
     """
 
     resolved = str(Path(source).resolve())
-    key = f"{resolved}|{tuple(trim) if trim else ''}"
-    cached = _MESH_CACHE.get(key)
+    key = tuple(trim) if trim else ()
+    cached = _MESH_CACHE.get(resolved, {}).get(key)
     if cached is not None:
         return cached
 
@@ -131,14 +132,44 @@ def load_mesh_asset(source: str, trim: Sequence[float] | None = None
         "indices": raw["indices"],
         "triangles": raw["triangles"],
         "unit_extent": tuple(value / longest for value in extent),
+        "source_low": low,
+        "source_high": high,
         "material_runs": raw.get("material_runs") or [],
         "materials": raw.get("materials") or [],
         "has_uvs": bool(raw.get("has_uvs")),
         "source": resolved,
         "trim": tuple(trim) if trim else None,
     }
-    _MESH_CACHE[key] = entry
+    _MESH_CACHE.setdefault(resolved, {})[key] = entry
     return entry
+
+
+def select_triangles(mesh: dict[str, Any], kept: Sequence[int]) -> dict[str, Any]:
+    """Compact vertices and materials for sorted triangle offsets in the index buffer."""
+    indices = mesh["indices"]
+    remap: dict[int, int] = {}
+    compact = []
+    for offset in kept:
+        for source in indices[offset:offset + 3]:
+            compact.append(remap.setdefault(source, len(remap)))
+
+    uvs = mesh.get("uvs")
+    runs = []
+    for run in mesh.get("material_runs") or ():
+        start = bisect_left(kept, run["start"])
+        end = bisect_left(kept, run["start"] + run["count"])
+        if end > start:
+            runs.append({**run, "start": 3 * start, "count": 3 * (end - start)})
+    return {
+        "positions": [mesh["positions"][i] for i in remap],
+        "normals": [mesh["normals"][i] for i in remap],
+        "uvs": [uvs[i] for i in remap] if uvs else [(0.0, 0.0)] * len(remap),
+        "has_uvs": bool(uvs and mesh.get("has_uvs")),
+        "indices": compact,
+        "triangles": len(kept),
+        "materials": mesh.get("materials") or [],
+        "material_runs": runs,
+    }
 
 
 def _trim_mesh(raw: dict[str, Any], keep_from: float, keep_to: float
@@ -161,54 +192,17 @@ def _trim_mesh(raw: dict[str, Any], keep_from: float, keep_to: float
     keep_vertex = [floor <= point[1] <= ceiling for point in positions]
 
     indices = raw["indices"]
-    remap: dict[int, int] = {}
-    new_positions: list[Vec3] = []
-    new_normals: list[Vec3] = []
-    new_uvs: list[tuple[float, float]] = []
-    new_indices: list[int] = []
-    normals = raw["normals"]
-    uvs = raw.get("uvs") or [(0.0, 0.0)] * len(positions)
-
-    for triangle in range(len(indices) // 3):
-        corners = indices[triangle * 3:triangle * 3 + 3]
-        if not all(keep_vertex[index] for index in corners):
-            continue
-        for index in corners:
-            if index not in remap:
-                remap[index] = len(new_positions)
-                new_positions.append(positions[index])
-                new_normals.append(normals[index])
-                new_uvs.append(uvs[index])
-            new_indices.append(remap[index])
-
-    if not new_positions:
+    kept = [offset for offset in range(0, len(indices), 3)
+            if all(keep_vertex[i] for i in indices[offset:offset + 3])]
+    if not kept:
         raise ValueError(
             f"trim ({keep_from}, {keep_to}) removed every triangle; the band "
             "is outside the mesh or inverted"
         )
 
-    # One run covering everything: the source's material boundaries no longer
-    # line up with the surviving indices, and a run pointing at the wrong
-    # range would texture the wrong triangles. All the fetched parts here use
-    # a single material, so this loses nothing; a multi-material source would
-    # need the runs remapped alongside the indices.
-    material = None
-    for run in raw.get("material_runs") or []:
-        material = run.get("material")
-        break
-
-    trimmed = dict(raw)
-    trimmed.update({
-        "positions": new_positions,
-        "normals": new_normals,
-        "uvs": new_uvs,
-        "indices": new_indices,
-        "triangles": len(new_indices) // 3,
-        "low": tuple(min(p[axis] for p in new_positions) for axis in range(3)),
-        "high": tuple(max(p[axis] for p in new_positions) for axis in range(3)),
-        "material_runs": [{"start": 0, "count": len(new_indices),
-                           "material": material}],
-    })
+    trimmed = select_triangles(raw, kept)
+    trimmed["low"] = tuple(min(p[i] for p in trimmed["positions"]) for i in range(3))
+    trimmed["high"] = tuple(max(p[i] for p in trimmed["positions"]) for i in range(3))
     return trimmed
 
 
@@ -1173,7 +1167,8 @@ def _fetched_material(
         textures.append({"sampler": 0, "source": len(images) - 1})
         return len(textures) - 1
 
-    if described.get("image"):
+    has_uvs = bool(fetched.get("has_uvs") and fetched.get("uvs"))
+    if has_uvs and described.get("image"):
         material["pbrMetallicRoughness"]["baseColorTexture"] = {
             "index": attach(described["image"], described.get("mimeType"),
                             "basecolour")
@@ -1183,7 +1178,7 @@ def _fetched_material(
     # all a renderer has, and dielectric factors on a steel plate read as grey
     # plastic — which is exactly how the knight's armour came out while this
     # channel was being dropped.
-    if described.get("mrImage"):
+    if has_uvs and described.get("mrImage"):
         material["pbrMetallicRoughness"]["metallicRoughnessTexture"] = {
             "index": attach(described["mrImage"], described.get("mrMimeType"),
                             "metallicroughness")
@@ -1210,6 +1205,31 @@ def write_spec_glb(spec: dict[str, Any], out_path: str | Path) -> str:
     into a child applies the parent's translation twice.
     """
 
+    return _save_glb(encode_spec_glb(spec), out_path)
+
+
+def write_raw_mesh_glb(
+    mesh: dict[str, Any], out_path: str | Path, *,
+    name: str, material: dict[str, Any] | None = None,
+) -> str:
+    """Write positions, normals and triangle indices in their original frame.
+
+    Preserve UVs and material runs from read_glb_mesh unless a flat material
+    overrides the source materials. Texture bytes stay out of the spec.
+    """
+
+    part = {"id": name, "at": (0, 0, 0), "material": name}
+    spec = {"subject": name, "parts": [part], "materials": {name: material}}
+    raw = {**mesh, "source": name}
+    if material is not None:
+        raw["materials"] = []
+    return _save_glb(encode_spec_glb(spec, raw_mesh=raw), out_path)
+
+
+def encode_spec_glb(
+    spec: dict[str, Any], *, raw_mesh: dict[str, Any] | None = None,
+) -> bytes:
+    """Encode a spec so a caller can verify its output without writing a file."""
     parts = spec["parts"]
     if not parts:
         raise ValueError("a spec needs at least one part")
@@ -1249,7 +1269,17 @@ def write_spec_glb(spec: dict[str, Any], out_path: str | Path) -> str:
     parent_of = {part["id"]: part.get("parent") for part in parts}
 
     for part in parts:
-        positions, normals, indices = build_part(part)
+        if raw_mesh is None:
+            positions, normals, indices = build_part(part)
+            fetched = (
+                load_mesh_asset(str(part["source"]), part.get("trim"))
+                if part["kind"] == "mesh" and part.get("source") else None
+            )
+        else:
+            positions = raw_mesh["positions"]
+            normals = raw_mesh["normals"]
+            indices = raw_mesh["indices"]
+            fetched = raw_mesh
 
         # A nested part's node carries the offset from its parent, so its
         # vertices must not carry it as well. `build_part` works in world
@@ -1272,11 +1302,12 @@ def write_spec_glb(spec: dict[str, Any], out_path: str | Path) -> str:
         # on a car shell live in the texture, not the mesh. A primitive has no
         # UVs — writing arbitrary ones would put a stretched fragment of
         # somebody else's atlas on a rail.
-        fetched = (
-            load_mesh_asset(str(part["source"]), part.get("trim"))
-            if part["kind"] == "mesh" and part.get("source") else None
+        has_uvs = bool(fetched and fetched.get("has_uvs") and fetched.get("uvs"))
+        runs = (fetched.get("material_runs") or []) if fetched and fetched.get("materials") else []
+        # Colour-only plates can use several materials without texture coordinates.
+        use_runs = bool(runs) and (
+            has_uvs or raw_mesh is not None or len({run["material"] for run in runs}) > 1
         )
-        textured = bool(fetched and fetched["has_uvs"] and fetched["materials"])
 
         position_view = add_view(
             b"".join(struct.pack("<3f", *point) for point in positions), 34962
@@ -1321,7 +1352,7 @@ def write_spec_glb(spec: dict[str, Any], out_path: str | Path) -> str:
             "POSITION": position_accessor,
             "NORMAL": normal_accessor,
         }
-        if textured:
+        if has_uvs and (use_runs or raw_mesh is not None):
             uv_view = add_view(
                 b"".join(struct.pack("<2f", *uv) for uv in fetched["uvs"]), 34962
             )
@@ -1350,7 +1381,7 @@ def write_spec_glb(spec: dict[str, Any], out_path: str | Path) -> str:
             })
             material_index[name] = len(materials) - 1
 
-        if not textured:
+        if not use_runs:
             primitives = [{
                 "attributes": attributes,
                 "indices": index_accessor,
@@ -1365,7 +1396,7 @@ def write_spec_glb(spec: dict[str, Any], out_path: str | Path) -> str:
             # own primitive boundaries, so the split is the one it shipped with
             # rather than one guessed here.
             primitives = []
-            for run in fetched["material_runs"]:
+            for run in runs:
                 if not run["count"]:
                     continue
                 run_view = add_view(
@@ -1474,10 +1505,16 @@ def write_spec_glb(spec: dict[str, Any], out_path: str | Path) -> str:
         document["textures"] = textures
         document["images"] = images
         document["samplers"] = samplers
+    if raw_mesh is None:
+        document["extras"] = _spec_extras(spec)
+    return _encode_document(document, buffer)
+
+
+def _spec_extras(spec: dict[str, Any]) -> dict[str, Any]:
     # The spec is kept inside the file it produced. A GLB whose spec has
     # been lost cannot be corrected by editing a number, which is most of
     # the reason to build assets this way.
-    document["extras"] = {
+    return {
         "gamefactory3a": {
             "spec": spec,
             "forwardAxis": spec.get("forward"),
@@ -1499,6 +1536,8 @@ def write_spec_glb(spec: dict[str, Any], out_path: str | Path) -> str:
         }
     }
 
+
+def _encode_document(document: dict[str, Any], buffer: bytearray) -> bytes:
     json_chunk = bytearray(json.dumps(document, separators=(",", ":")).encode("utf-8"))
     _pad(json_chunk, 4, ord(" "))        # JSON pads with spaces, BIN with zeros
     binary_chunk = bytearray(buffer)
@@ -1511,8 +1550,13 @@ def write_spec_glb(spec: dict[str, Any], out_path: str | Path) -> str:
     out.extend(json_chunk)
     out.extend(struct.pack("<I4s", len(binary_chunk), b"BIN\x00"))
     out.extend(binary_chunk)
+    return bytes(out)
 
+
+def _save_glb(data: bytes, out_path: str | Path) -> str:
     path = Path(out_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(bytes(out))
+    path.write_bytes(data)
+    # Rebuilding into the same directory must also refresh trimmed views.
+    _MESH_CACHE.pop(str(path.resolve()), None)
     return str(path)

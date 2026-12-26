@@ -20,7 +20,11 @@ def import_asset(path):
     if Path(path).suffix.lower() == '.fbx':
         bpy.ops.import_scene.fbx(filepath=path, use_anim=False)
     else:
-        bpy.ops.import_scene.gltf(filepath=path)
+        # Blender can add an unweighted bone display mesh to bpy.data.objects.
+        options = {}
+        if 'disable_bone_shape' in bpy.ops.import_scene.gltf.get_rna_type().properties:
+            options['disable_bone_shape'] = True
+        bpy.ops.import_scene.gltf(filepath=path, **options)
     return list(set(bpy.data.objects) - before)
 
 
