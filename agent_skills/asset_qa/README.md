@@ -20,7 +20,8 @@ subdirectories of it.
 | Asset task | Skill | Use it for |
 |---|---|---|
 | Image preparation and T-pose generation | `<REPO_PATH>/agent_skills/asset_qa/image/SKILL.md` | Single-object reconstruction inputs, character T-pose images, alpha preparation, and image QA |
-| 3D object generation, editing, and review | `<REPO_PATH>/agent_skills/asset_qa/3d_object/SKILL.md` | Props, avatars, [local mesh and motion edits](3d_object/SKILL.md#local-motion-and-mesh-edits), and engine review |
+| 3D object generation and review | `<REPO_PATH>/agent_skills/asset_qa/3d_object/SKILL.md` | Props, avatars, and engine review |
+| Local 3D mesh and motion edits | [3D editing guide](3d_object/edit_3d_object.md) | Surface repair, facial animation, secondary motion, and posing existing meshes |
 | Imported asset orientation | `<REPO_PATH>/agent_skills/asset_qa/3d_object/orientation_review.md` | Forward axis, scale, ground contact, attachment points, and engine import review |
 | 3D scene generation | `<REPO_PATH>/agent_skills/asset_qa/3d_scene/SKILL.md` | Scene generation or assembly, layout, environment quality, and scene-level review |
 | Motion | `<REPO_PATH>/agent_skills/asset_qa/motion/SKILL.md` | Rigging, generation/fetch, retargeting, import, and in-game motion review |
