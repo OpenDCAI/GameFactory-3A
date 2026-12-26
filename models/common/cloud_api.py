@@ -311,6 +311,7 @@ class CloudAPIClient:
             billed:      The request starts a paid task. Only a 429 is retried: after
                          a timeout, a dropped connection or a 5xx the task may
                          already be running, and a retry would buy it again.
+                         Redirects are not followed: a 307 or 308 repeats the POST.
 
         Returns:
             Parsed JSON (dict / list) or raw `bytes`.
@@ -322,7 +323,8 @@ class CloudAPIClient:
         requests = _requests()
         url = path if path.startswith("http") else f"{self.base_url}/{path.lstrip('/')}"
         label = "cloud endpoint" if self.redact_errors else url
-        request_options = {} if self.allow_redirects else {"allow_redirects": False}
+        allow_redirects = self.allow_redirects and not billed
+        request_options = {} if allow_redirects else {"allow_redirects": False}
 
         last: Optional[CloudAPIError] = None
         for attempt in range(self.max_retries + 1):
@@ -343,7 +345,7 @@ class CloudAPIClient:
                     raise
                 raise CloudAPIError(f"{method} {label} failed: {type(e).__name__}") from None
             else:
-                if resp.ok and (self.allow_redirects or resp.status_code < 300):
+                if resp.ok and (allow_redirects or resp.status_code < 300):
                     if not expect_json:
                         return resp.content
                     try:
@@ -358,6 +360,10 @@ class CloudAPIClient:
                             f"{method} {url} returned {resp.status_code} with a "
                             f"non-JSON body: {_truncate(resp.text)}"
                         ) from e
+                if billed and 300 <= resp.status_code < 400:
+                    raise CloudAPIError(
+                        f"{method} {label} was redirected (HTTP {resp.status_code}). A paid "
+                        "request is not sent again: check the base URL.", status=resp.status_code)
                 try:
                     body: Any = resp.json()
                 except ValueError:
