@@ -96,6 +96,27 @@ def _arm_profile(positions: Sequence[Vec3], arm_y: float, span: float,
     return out
 
 
+def _section_girth(asset: dict[str, Any], y: float, x_limit: float,
+                   span: float) -> tuple[float, float] | None:
+    """Measure a horizontal section even when a long face has no nearby vertices."""
+    positions, indices = asset["positions"], asset["indices"]
+    points = []
+    for i in range(0, len(indices), 3):
+        a, b, c = (positions[j] for j in indices[i:i + 3])
+        for start, end in ((a, b), (b, c), (c, a)):
+            if not min(start[1], end[1]) <= y < max(start[1], end[1]):
+                continue
+            t = (y - start[1]) / (end[1] - start[1])
+            x = start[0] + t * (end[0] - start[0])
+            if abs(x) < x_limit:
+                points.append((x, start[2] + t * (end[2] - start[2])))
+    if len(points) < 3:
+        return None
+    xs, zs = zip(*points)
+    width, depth = max(xs) - min(xs), max(zs) - min(zs)
+    return (width / span, depth / span) if width > 0 and depth > 0 else None
+
+
 def measure_figure(source: str, *, trim: Sequence[float] | None = None
                    ) -> dict[str, Any]:
     """Landmarks of a T-pose figure, in the placed asset's own metres.
@@ -122,6 +143,8 @@ def measure_figure(source: str, *, trim: Sequence[float] | None = None
 
     slices = _slices(positions)
     populated = [entry for entry in slices if entry["n"] >= 8]
+    # Missing a quarter of the bands makes nearest-band estimates unreliable.
+    sparse = len(populated) < 0.75 * len(slices)
     if len(populated) < 12:
         raise ValueError(
             f"{source}: too sparse to measure ({len(populated)} usable slices). "
@@ -156,7 +179,9 @@ def measure_figure(source: str, *, trim: Sequence[float] | None = None
     # "widest torso just under the arms": that read shoulder_x as 0.103 m on a
     # 1.72 m figure, a 0.21 m shoulder width, because a slice below the arms
     # crosses the chest and not the joint.
-    profile = _arm_profile(positions, arm_y, span, half_span)
+    # Isolated rings at limb joints can look like a shoulder at x=0 or a
+    # wrist at the elbow. Use the chest section and default wrist in that case.
+    profile = [] if sparse else _arm_profile(positions, arm_y, span, half_span)
     shoulder_x = typical / 2.0
     wrist_fraction = 0.86
     if len(profile) >= 12:
@@ -192,7 +217,10 @@ def measure_figure(source: str, *, trim: Sequence[float] | None = None
         gap = _leg_split(positions, entry["y"], tolerance)
         # 3% of height, not 1.2%: at the looser threshold the dip either side
         # of a single leg counts as two legs.
-        if gap is not None and gap > span * 0.03:
+        # A sparse pelvis may have vertices only at its outer corners.
+        if gap is not None and gap > span * 0.03 and (
+            not sparse or gap < entry["x_span"] * 0.8
+        ):
             crotch_y = entry["y"]
             break
 
@@ -200,7 +228,13 @@ def measure_figure(source: str, *, trim: Sequence[float] | None = None
     leg_slices = [entry for entry in populated
                   if low + span * 0.06 < entry["y"] < crotch_y - span * 0.06]
     knee_y = low + span * 0.28
-    if len(leg_slices) >= 5:
+    if sparse and len(leg_slices) < 5:
+        # On a faceted leg the shin and thigh meet at a populated ring.
+        joints = [row for row in leg_slices if 0.14 < fraction(row["y"]) < 0.35]
+        if joints:
+            knee_y = (sum(row["y"] * row["n"] for row in joints)
+                      / sum(row["n"] for row in joints))
+    elif len(leg_slices) >= 5:
         # Between a quarter and a half of the way up: a knee on a standing
         # figure sits near 0.28, and widening this window lets the ankle or the
         # thigh win on cross-section alone.
@@ -219,8 +253,20 @@ def measure_figure(source: str, *, trim: Sequence[float] | None = None
     torso = [entry for entry in populated
              if crotch_y + span * 0.05 < entry["y"] < upper
              and entry["x_span"] < typical * 2.2]
-    if torso:
+    if sparse and len(torso) < 3:
+        # A lone box edge is often the top of the pelvis, not a waist pinch.
+        waist_y = crotch_y + (arm_y - crotch_y) / 3
+    elif torso:
         waist_y = min(torso, key=lambda entry: entry["x_span"])["y"]
+
+    chest_y_absolute = low + span * (
+        fraction(waist_y) + (fraction(arm_y) - fraction(waist_y)) * 0.55
+    )
+    # Keep the section inside the central half of the wingspan.
+    chest = (_section_girth(asset, chest_y_absolute, half_span / 2, span)
+             if sparse else None)
+    if chest:
+        shoulder_x = chest[0] * span / 2
 
     # --- head: where the neck's cross-section pinches above the arms -------
     neck_y = arm_y + span * 0.03
@@ -533,6 +579,10 @@ def measure_figure(source: str, *, trim: Sequence[float] | None = None
     # 0.106 m, since at chest height on this figure almost every slice has an
     # arm in it, and the cuirass went back to sitting inside the ribcage.
     def girth_at(y: float, reach: float = 0.045) -> tuple[float, float]:
+        if sparse:
+            section = chest if y == chest_y_absolute else _section_girth(asset, y, half_span / 2, span)
+            if section:
+                return section
         band = [entry for entry in populated
                 if abs(entry["y"] - y) <= reach * span]
         if not band:
@@ -552,9 +602,6 @@ def measure_figure(source: str, *, trim: Sequence[float] | None = None
         return (max(entry["x_span"] for entry in torso) / span,
                 max(entry["z_span"] for entry in band) / span)
 
-    chest_y_absolute = low + span * (
-        fraction(waist_y) + (fraction(arm_y) - fraction(waist_y)) * 0.55
-    )
     chest_width, chest_depth = girth_at(chest_y_absolute)
     waist_width, waist_depth = girth_at(waist_y)
     hip_width, hip_depth = girth_at(crotch_y + span * 0.045)
@@ -562,8 +609,10 @@ def measure_figure(source: str, *, trim: Sequence[float] | None = None
     # collar occupies. The coarse slices are 2.7 cm apart and a neck is not,
     # so reading it off them mixed in the shoulders — which are four times
     # wider, and a collar sized between the two sits inside the body.
-    collar = [p for p in positions if neck_bottom <= p[1] <= neck_y]
-    if len(collar) >= 12:
+    collar = [] if sparse else [p for p in positions if neck_bottom <= p[1] <= neck_y]
+    if sparse:
+        neck_width, neck_depth = girth_at((neck_bottom + neck_y) / 2, reach=0.012)
+    elif len(collar) >= 12:
         neck_width = (max(p[0] for p in collar)
                       - min(p[0] for p in collar)) / span
         neck_depth = (max(p[2] for p in collar)

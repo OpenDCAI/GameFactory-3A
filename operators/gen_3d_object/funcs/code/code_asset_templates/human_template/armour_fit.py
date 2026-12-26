@@ -173,17 +173,20 @@ def body_part(source: str, *, part_id: str = "figure", height_metres: float,
     from models.common.glb_writer import load_mesh_asset
 
     asset = load_mesh_asset(source, trim)
-    # Raise the centered mesh by half its placed height.
-    half = asset["unit_extent"][1] * height_metres / 2.0
+    # A T-pose may be wider than it is tall. Mesh size sets the longest axis.
+    extent = asset["unit_extent"]
+    if extent[1] <= 0:
+        raise ValueError(f"{source}: the body has no height")
+    span = height_metres / extent[1]
     return {
         "id": part_id,
         "kind": "mesh",
         "source": source,
-        "size": [height_metres, height_metres, height_metres],
-        "at": [0.0, half, 0.0],
+        "size": [span] * 3,
+        "at": [0.0, height_metres / 2, 0.0],
         "rotation": [0.0, 0.0, 0.0],
         "material": material,
-        "long_axis": "y",
+        "long_axis": "xyz"[extent.index(max(extent))],
         "profile": None,
         **({"trim": list(trim)} if trim else {}),
     }

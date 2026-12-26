@@ -127,13 +127,16 @@ def validate_kit(
         if expected_y is None:
             continue
         low, high = part_bounds(part)
-        centre_y = (low[1] + high[1]) / 2.0
-        distance = abs(centre_y - expected_y)
+        target = by_id.get("figure" if region == "torso" else "figure-" + region)
+        if target and target["kind"] != "mesh":
+            distance = math.dist(part["at"], target["at"])
+        else:
+            distance = abs((low[1] + high[1]) / 2.0 - expected_y)
         size = max(high[axis] - low[axis] for axis in range(3))
         far = distance > 0.18
         if far:
             warnings.append(
-                f"{part['id']} centre y {centre_y:.3f} is {distance:.3f} m "
+                f"{part['id']} centre is {distance:.3f} m "
                 f"from the {slot} landmark at {expected_y:.3f}; the plate "
                 "is probably on the wrong limb"
             )
@@ -147,7 +150,9 @@ def validate_kit(
     # AABB overlap is a placement warning, not a collision test.
     figure = by_id.get("figure")
     torso_box = None
-    if figure is not None:
+    if figure is not None and figure["kind"] != "mesh":
+        torso_box = part_bounds(figure)
+    elif figure is not None:
         low, high = part_bounds(figure)
         chest_y = landmarks["chest_y"]
         torso_box = (
@@ -179,12 +184,113 @@ def validate_kit(
         })
 
     return {
-        "ok": not any(
-            item.get("far") or item.get("oversized") for item in checks
-        ),
+        "ok": not any(item.get("far") for item in checks),
         "warnings": warnings,
         "checks": checks,
     }
+
+
+def _declared_parts(path: str) -> dict[str, dict[str, Any]]:
+    """Recover editable primitives only when they reproduce the entire input GLB."""
+    from models.common.glb_utils import glb_json_chunk
+    from models.common.glb_writer import encode_spec_glb
+    from ...code_asset import validate_spec
+
+    data = Path(path).read_bytes()
+    try:
+        source = glb_json_chunk(data)["extras"]["gamefactory3a"]["spec"]
+        parts = source["parts"]
+        # Never follow external paths or build arbitrary geometry from GLB metadata.
+        if (source["forward"] != "+z" or source["asset_type"] != "avatar"
+                or not 2 <= len(parts) <= 128
+                or any(p["kind"] not in ("box", "sphere", "cylinder")
+                       or p.get("parent") or p.get("attach") or p.get("source")
+                       or not 3 <= int(p["segments"]) <= 64 for p in parts)):
+            return {}
+        validated = validate_spec(source)
+        if encode_spec_glb(validated) == data:
+            return {p["id"]: p for p in validated["parts"]}
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
+        pass
+    return {}
+
+
+def _body_parts(figure: dict[str, Any], height: float) -> list[dict[str, Any]]:
+    from models.common.glb_writer import load_mesh_asset
+
+    declared = {} if figure.get("trim") else _declared_parts(figure["source"])
+    torso = declared.get("torso")
+    if not torso:
+        return [figure]
+
+    # Preserve the source proportions and the figure parent used by sockets.
+    mesh = load_mesh_asset(figure["source"])
+    low, high = mesh["source_low"], mesh["source_high"]
+    scale = height / (high[1] - low[1])
+    base = [(low[0] + high[0]) / 2, low[1], (low[2] + high[2]) / 2]
+    body = []
+    for part in declared.values():
+        root = part is torso
+        origin = base if root else torso["at"]
+        body.append({
+            **part, "id": "figure" if root else "figure-" + part["id"],
+            "parent": None if root else "figure",
+            "size": [size * scale for size in part["size"]],
+            "at": [(v - o) * scale for v, o in zip(part["at"], origin)],
+            "material": figure["material"],
+        })
+    return body
+
+
+def _plate_size(plate: dict[str, Any], target: dict[str, Any]) -> list[float]:
+    """Keep limb joints fixed and allow 2% to 10% radial clearance around the body."""
+    size = list(target["size"])
+    if plate["kind"] != "cylinder":
+        size[1] *= 1.04
+    scale = size[1] / plate["size"][1]
+    for axis in (0, 2):
+        original = plate["size"][axis] * scale
+        size[axis] = min(size[axis] * 1.10, max(size[axis] * 1.02, original))
+    return size
+
+
+def _fit_segments(
+    pieces: dict[str, dict[str, Any]], paths: dict[str, str],
+    body_parts: list[dict[str, Any]], plates: dict[str, dict[str, Any]],
+    marks: dict[str, Any], origin: Sequence[float], slots: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Use exact part centres when available. Caller-defined placements take priority."""
+    targets = {p["id"]: p for p in body_parts if p["kind"] != "mesh"}
+    centres = {}
+    worn, kit = [], []
+    for region, path in paths.items():
+        slot, side = segment.REGION_SLOTS[region]
+        name = "armour-" + region
+        target = targets.get("figure" if region == "torso" else "figure-" + region)
+        if target and slot not in slots:
+            centres[name] = target["at"] if target["parent"] else [0.0] * 3
+            plate = plates.get("plate-" + region)
+            if (plate and len(pieces[region]["material_runs"]) == 1
+                    and plate["kind"] == target["kind"]
+                    and plate["rotation"] == target["rotation"]):
+                worn.append({
+                    **plate, "id": name, "parent": "figure", "at": centres[name],
+                    "size": _plate_size(plate, target), "material": "steel",
+                })
+                continue
+
+        kit.append({
+            "id": name, "source": path, "slot": slot, "side": side,
+            "span": segment.piece_span(slot, marks, path),
+            "long_axis": pieces[region]["long_axis"],
+        })
+
+    for part in armour_fit.fit_armour(body_id="figure", landmarks=marks, pieces=kit,
+                                       body_origin=origin, slots=slots):
+        if part["id"] in centres:
+            part["at"] = centres[part["id"]]
+        worn.append(part)
+    return worn
 
 
 def combine_avatar(
@@ -221,11 +327,19 @@ def combine_avatar(
         body, part_id="figure", height_metres=height_metres,
         material="skin", trim=trim_body,
     )
-    origin = figure["at"]
+    body_parts = _body_parts(figure, height_metres)
+    origin = next(part["at"] for part in body_parts if part["id"] == "figure")
+    definitions = socket_definitions or {}
     socket_records = sockets.sockets_for(
         marks, body_id="figure", body_origin=origin,
-        definitions=socket_definitions or {}, slot_definitions=slot_definitions,
+        definitions=definitions, slot_definitions=slot_definitions,
     )
+    # Explicit offsets are relative to the input figure centre. Only the
+    # editable representation moves the parent origin to the torso.
+    for row in socket_records:
+        if "at" in definitions[row["id"]]:
+            row["at"] = [round(v + centre - parent, 6)
+                         for v, centre, parent in zip(row["at"], figure["at"], origin)]
     socket_at = {row["id"]: row["at"] for row in socket_records}
 
     warnings: list[str] = []
@@ -241,7 +355,7 @@ def combine_avatar(
                     armour, trim=trim_armour, min_triangles=min_triangles,
                     guide=body, info=cut_info,
                 )
-            except (segment.SegmentError, ValueError) as exc:
+            except ValueError as exc:
                 raise CombineError(
                     f"could not cut armour {armour}: {exc}"
                 ) from exc
@@ -252,45 +366,27 @@ def combine_avatar(
                     "sliced on the body's landmarks instead"
                 )
             pieces = _drop_unpaired(pieces, warnings)
+            if not pieces:
+                raise CombineError("No paired armour pieces remain. Try segment_armour=False.")
             segment_counts = {
                 region: mesh["triangles"] for region, mesh in pieces.items()
             }
             segment_paths = segment.write_segments(
                 pieces, str(parts_path / "armour"),
             )
-            kit: list[dict[str, Any]] = []
-            for region, path in segment_paths.items():
-                slot, side = segment.REGION_SLOTS[region]
-                stretch = armour_fit.piece_stretch(slot, marks, path)
-                kit.append({
-                    "id": f"armour-{region}",
-                    "source": path,
-                    "slot": slot,
-                    "side": side,
-                    "span": max(stretch),
-                    "stretch": stretch,
-                    "material": "steel",
-                    "long_axis": pieces[region].get("long_axis") or segment.LONG_AXIS[slot],
-                })
-            worn.extend(armour_fit.fit_armour(
-                body_id="figure", landmarks=marks, pieces=kit,
-                body_origin=origin, slots=slot_definitions,
+            editable = len(body_parts) > 1 and not trim_armour and cut_info["cut_guide"] == "nodes"
+            worn.extend(_fit_segments(
+                pieces, segment_paths, body_parts, _declared_parts(armour) if editable else {},
+                marks, origin, slot_definitions or {},
             ))
         else:
-            # Overlay the complete shell at the body origin.
-            worn.append({
-                "id": "armour-whole",
-                "kind": "mesh",
-                "source": armour,
-                "size": [height_metres, height_metres, height_metres],
-                "at": [0.0, 0.0, 0.0],
-                "rotation": [0.0, 0.0, 0.0],
-                "material": "steel",
-                "parent": "figure",
-                "long_axis": "y",
-                "profile": None,
-                **({"trim": list(trim_armour)} if trim_armour else {}),
-            })
+            shell = armour_fit.body_part(
+                armour, part_id="armour-whole", height_metres=height_metres,
+                material="steel", trim=trim_armour,
+            )
+            shell["parent"] = "figure"
+            shell["at"] = [v - o for v, o in zip(shell["at"], origin)]
+            worn.append(shell)
 
     if weapons:
         worn.extend(_weapon_parts(
@@ -300,7 +396,7 @@ def combine_avatar(
 
     spec = compose_mod.compose(
         subject=subject,
-        body=[figure],
+        body=body_parts,
         worn=worn,
         height_metres=height_metres,
         asset_type="avatar",
@@ -315,6 +411,7 @@ def combine_avatar(
         "body": str(Path(body).resolve()),
         "armour": str(Path(armour).resolve()) if armour else None,
         "height_metres": height_metres,
+        "body_primitives": len(body_parts) if len(body_parts) > 1 else 0,
         "segmented": bool(armour and segment_armour),
         "landmarks": {key: (round(value, 4) if isinstance(value, (int, float))
                             else value)
@@ -322,6 +419,7 @@ def combine_avatar(
                       if not isinstance(value, list)},
         "segments": segment_counts,
         "segment_paths": segment_paths,
+        "thickened": cut_info.get("thickened", []),
         "cut_guide": cut_info.get("cut_guide"),
         "stripped_cape_triangles": cut_info.get("stripped_cape_triangles"),
         "sockets": socket_records,

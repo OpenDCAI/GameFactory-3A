@@ -26,25 +26,26 @@ def tpose_parts(
     shoulder_y = height * 0.78
     neck_y = height * 0.83
     head_y = height * 0.92
-    hip_y = height * 0.44
+    neck_length = height * 0.065
     # Default knee height; explicit shin/thigh lengths override it.
     shin = height * 0.19 if shin_length is None else shin_length
     thigh = height * 0.23 if thigh_length is None else thigh_length
     knee_y = shin + 0.02
     crotch_y = knee_y + thigh
-    hip_y = max(hip_y, crotch_y + height * 0.02)
+    hip_y = crotch_y + height * 0.02
+    torso_top = neck_y - neck_length / 2
 
     parts: list[dict[str, Any]] = [
         {"id": "torso", "kind": "box",
-         "size": [torso_width, height * 0.33, torso_depth],
-         "at": [0.0, (hip_y + shoulder_y) / 2.0, 0.0],
+         "size": [torso_width, torso_top - hip_y, torso_depth],
+         "at": [0.0, (hip_y + torso_top) / 2.0, 0.0],
          "material": material},
         {"id": "head", "kind": "sphere",
          "size": [height * 0.11, height * 0.145, height * 0.12],
          "at": [0.0, head_y, 0.0],
          "material": material},
         {"id": "neck", "kind": "cylinder",
-         "size": [height * 0.055, height * 0.065, height * 0.055],
+         "size": [height * 0.055, neck_length, height * 0.055],
          "at": [0.0, neck_y, 0.0],
          "material": material, "segments": 16},
         {"id": "hip", "kind": "box",
@@ -53,20 +54,28 @@ def tpose_parts(
          "material": material},
     ]
     for side, sign in (("l", -1.0), ("r", 1.0)):
+        # Cylinders extend along local Y before the quarter turn onto X.
+        start = torso_width / 2.0
+        for slot, fraction, taper in (("upperarm", 0.43, 1.0), ("forearm", 0.43, 0.9),
+                                      ("hand", 0.14, 0.8)):
+            length = arm_length * fraction
+            diameter = 2 * arm_radius * taper
+            parts.append({
+                "id": f"{slot}-{side}", "kind": "cylinder",
+                "size": [diameter, length, diameter],
+                "at": [sign * (start + length / 2.0), shoulder_y, 0.0],
+                "rotation": [0.0, 0.0, 90.0],
+                "material": material, "segments": 16,
+            })
+            start += length
         parts += [
-            {"id": f"arm-{side}", "kind": "cylinder",
-             "size": [arm_length, arm_radius * 2, arm_radius * 2],
-             "at": [sign * (torso_width / 2.0 + arm_length / 2.0),
-                    shoulder_y, 0.0],
-             "rotation": [0.0, 0.0, 90.0],
-             "material": material, "segments": 16},
             {"id": f"thigh-{side}", "kind": "cylinder",
              "size": [leg_spread * 1.45, thigh, leg_spread * 1.45],
              "at": [sign * leg_spread, knee_y + thigh / 2.0, 0.0],
              "material": material, "segments": 16},
             {"id": f"shin-{side}", "kind": "cylinder",
-             "size": [leg_spread * 1.1, shin, leg_spread * 1.1],
-             "at": [sign * leg_spread, shin / 2.0 + 0.01, 0.0],
+             "size": [leg_spread * 1.1, knee_y, leg_spread * 1.1],
+             "at": [sign * leg_spread, knee_y / 2.0, 0.0],
              "material": material, "segments": 16},
         ]
     return parts
