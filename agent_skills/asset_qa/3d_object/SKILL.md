@@ -12,6 +12,7 @@ self-contained GLB for three.js.
 | --- | --- |
 | A licensed model matches the brief and budget | [Reuse the model](#reuse-a-model) after checking scale, facing and motion. |
 | Exact dimensions or independent movement | [Build from a spec](#build-from-a-spec). Give each moving part its own node. |
+| Local motion or edits on an existing mesh | [Choose a local mesh strategy](#local-motion-and-mesh-edits). |
 | An organic shape, such as a face or creature | [Generate the whole form](#generate-from-a-reference) from a complete reference. |
 | Equipment that must fit a character | Measure the body first, then [fit each piece](composition_examples.md#character-and-garment-motion) to the relevant bone or node. |
 
@@ -52,6 +53,10 @@ Resolve import errors before review.
 4. Build with `build_code_asset` and keep strict validation on. Fix failed
    checks and inspect warnings about disconnected parts, reversed faces or
    orientation. If automatic revision stops, read `stop_reason` before retrying.
+
+## Local motion and mesh edits
+
+Use the [3D editing guide](edit_3d_object.md) for local surface repair, facial and secondary motion, rigid parts, and posing an existing skin.
 
 ## Generate from a reference
 

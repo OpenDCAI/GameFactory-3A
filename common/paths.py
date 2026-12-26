@@ -75,6 +75,7 @@ LATEST_LINK = "latest"
 TASK_LAYER: dict[str, str] = {
     # Layer A — asset generation
     "3d_object": "assets",
+    "edit_3d_object": "assets",
     "tpose": "assets",
     "3d_scene": "assets",
     "motion": "assets",
@@ -91,6 +92,7 @@ TASK_LAYER: dict[str, str] = {
 #: task_kind -> directory name inside ``test_samples/<game_id>/``.
 TASK_INPUT_DIR: dict[str, str] = {
     "3d_object": "3D_object",
+    "edit_3d_object": "edit_3d_object",
     "tpose": "tpose",
     "3d_scene": "3D_scene",
     "motion": "motion",
@@ -105,6 +107,7 @@ TASK_INPUT_DIR: dict[str, str] = {
 #: task_kind -> per-game task list filename inside ``TASK_INPUT_DIR``.
 TASK_JSONL: dict[str, str] = {
     "3d_object": "object_tasks.jsonl",
+    "edit_3d_object": "edit_3d_object_tasks.jsonl",
     "tpose": "tpose_tasks.jsonl",
     "3d_scene": "scene_tasks.jsonl",
     "motion": "motion_tasks.jsonl",
@@ -119,6 +122,7 @@ TASK_JSONL: dict[str, str] = {
 #: task_kind -> cross-game aggregate jsonl under ``test_samples/``.
 TASK_COLLECT_JSONL: dict[str, str] = {
     "3d_object": "3D_object_gen_collect.jsonl",
+    "edit_3d_object": "edit_3d_object_collect.jsonl",
     "tpose": "tpose_gen_collect.jsonl",
     "3d_scene": "3D_scene_gen_collect.jsonl",
     "motion": "motion_gen_collect.jsonl",
