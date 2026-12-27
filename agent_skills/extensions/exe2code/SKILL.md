@@ -40,7 +40,7 @@ Prompt examples live at [`EXAMPLES/prompts/exe2code/`](../../../EXAMPLES/prompts
 | Godot 4 | Exported `.zip` / `.pck` | Script layout, input map, planar collision, vertical state | [`godot/`](../../../extensions/exe2code/engine_examples/godot/README.md) |
 | Browser | Minified JS bundle | Update order, speed rule, event flow; CDP probe | [`browser/`](../../../extensions/exe2code/engine_examples/browser/README.md) |
 | Native C/C++ | PE / ELF symbols | Angle and velocity tables, pattern dispatch, call chains | [`native_cpp/`](../../../extensions/exe2code/engine_examples/native_cpp/README.md) |
-| Android | APK, DEX, JNI `.so` | Manifest, resources, JNI boundary, native audio chain | [`04-android-jni-audio.md`](../../../EXAMPLES/prompts/exe2code/04-android-jni-audio.md) plus `assets/` |
+| Android | APK, DEX, JNI `.so` | Manifest, resources, JNI boundary, native audio chain | [`android-jni-audio.txt`](../../../EXAMPLES/prompts/exe2code/android-jni-audio.txt) plus `assets/` |
 | Electron / .NET | ASAR, managed assemblies | Renderer/preload split, IPC, managed members | REA surface; no demo here yet |
 
 ## Key functions
