@@ -154,6 +154,7 @@ rather than silently routing the request to a different model.
 | MiniMax Hailuo 2.3 API | yes | yes | no | no | Cloud T2V and I2V only |
 | MiniMax H3 local / ComfyUI | yes | yes | yes | yes | Local controlled generation with substantial hardware and storage |
 | loopling cloud API | yes | by model | by model | by model | Cloud generation with video models from several providers through one key |
+| HaryAI cloud API | yes | yes | yes | by model | Cloud generation with Seedance, Kling, HappyWan or Wan 3.0 through a third-party gateway |
 
 Choose the route deliberately. Cloud calls may cost credits; the local MiniMax
 path needs a capable NVIDIA GPU, a compatible CUDA/PyTorch stack, large RAM/VRAM,
@@ -168,10 +169,11 @@ before the first call **pause and follow *Paid cloud backend* in
 (<https://console.volcengine.com/ark> for Seedance,
 <https://modelstudio.console.alibabacloud.com/> for HappyWan,
 <https://platform.minimax.io/user-center/basic-information/interface-key> for
-MiniMax, <https://loopling.ai/developers/keys> for loopling),
+MiniMax, <https://loopling.ai/developers/keys> for loopling,
+<https://haryai.com/en/dashboard> for HaryAI),
 state the estimated cost as clips × duration × resolution including
 retries, ask the user to buy access and supply `ARK_API_KEY`, `DASHSCOPE_API_KEY`,
-`MINIMAX_API_KEY`, or `LOOPLING_API_KEY`, and wait for an explicit answer.
+`MINIMAX_API_KEY`, `LOOPLING_API_KEY`, or `HARYAI_API_KEY`, and wait for an explicit answer.
 
 ## Common CLI usage
 
@@ -399,6 +401,40 @@ accepted clip is collected at no extra cost, and a submission that got no clear
 answer is repeated under its first idempotency key. A failed clip is not charged.
 The wait lasts until the deadline the API sets for the clip, even beyond `--timeout`.
 
+## HaryAI cloud API
+
+[HaryAI](https://haryai.com/en/docs/video) is a hosted third-party gateway, paid from a
+prepaid balance; it is not affiliated with the vendors of the models it serves. Create a
+key at <https://haryai.com/en/dashboard>.
+
+```bash
+bash scripts/asset_env_setup/cg_video/cloud_api_install.sh
+export HARYAI_API_KEY="your-api-key"
+
+python pipeline/assets_gen/gen_cg_video/run.py \
+  --backend haryai \
+  --ckpt doubao-seedance-2-0-260128 \
+  --mode first_frame_to_video \
+  --first-frame /absolute/path/first.png \
+  --prompt "The gates open." \
+  --duration-sec 5 \
+  --resolution 720p
+```
+
+`--ckpt` overrides `HARYAI_MODEL` (default `doubao-seedance-2-0-260128`). The
+[model table](https://haryai.com/en/docs/video) lists the Seedance, Kling, HappyWan and
+Wan 3.0 ids with their resolutions, durations and reference limits; Kling takes frames
+but no reference images, and 480p or 1080p. The API refuses a setting the model does not
+offer before anything is charged. A clip that starts from a frame always uses the
+`adaptive` ratio; other tasks default to 16:9. The shared seed is forwarded except to
+Kling and HappyWan, which do not take one.
+
+If a run stops, start the same command again with the same key and cache within 24 hours:
+an accepted task is collected without paying again. The API has no idempotency key, so a
+submission that got no clear answer is not repeated. The error names the checkpoint file;
+look for the task on the dashboard, and delete that file only if it is not there. A failed
+task is refunded.
+
 ## Tests, QA, and cost controls
 
 Run a free contract check first:
@@ -408,6 +444,7 @@ python test/harness/smoke.py --kind cg_video --backend seedance
 python test/harness/smoke.py --kind cg_video --backend minimax-h3
 python test/harness/smoke.py --kind cg_video --backend happywan
 python test/harness/smoke.py --kind cg_video --backend loopling
+python test/harness/smoke.py --kind cg_video --backend haryai
 ```
 
 Use `<REPO_PATH>/test/test_cg_video_gen.py` for real API or local checkpoint generation only

@@ -1,16 +1,17 @@
 """
 test/test_cg_video_gen.py
 
-Offline HappyWan and loopling checks and real generation from a local JSONL file.
+Offline HappyWan, loopling and HaryAI checks and real generation from a local JSONL file.
 
 Offline only:
     python -m unittest test.test_cg_video_gen.TestHappyWanOffline
     python -m unittest test.test_cg_video_gen.TestLooplingOffline
+    python -m unittest test.test_cg_video_gen.TestHaryAIOffline
 
 The selected backend is loaded once, then every JSONL task is sent through the
 real gen_cg_video pipeline and each generated MP4 is verified. This is the
 single real-generation test entry point for Seedance API, HappyWan API, loopling
-API, and the MiniMax API and local runtimes. The lightweight operator contract checks remain
+API, HaryAI API, and the MiniMax API and local runtimes. The lightweight operator contract checks remain
 in test/harness/.
 
 Backend selection is deliberately explicit so an agent cannot accidentally
@@ -48,6 +49,12 @@ HappyWan API (configure DASHSCOPE_API_KEY and the workspace first):
 loopling API:
     LOOPLING_API_KEY=... \
     CG_VIDEO_BACKEND=loopling \
+    CG_VIDEO_TEST_TASKS=/path/to/cg_tasks.jsonl \
+    python test/test_cg_video_gen.py
+
+HaryAI API:
+    HARYAI_API_KEY=... \
+    CG_VIDEO_BACKEND=haryai \
     CG_VIDEO_TEST_TASKS=/path/to/cg_tasks.jsonl \
     python test/test_cg_video_gen.py
 
@@ -268,6 +275,13 @@ def _backend_kwargs(backend: str, runtime: str | None) -> dict[str, Any]:
             "ratio": os.environ.get("LOOPLING_RATIO"),
             "verbose": True,
         }
+    if backend == "haryai":
+        return {
+            "cache_dir": cache_dir,
+            "resolution": os.environ.get("HARYAI_RESOLUTION", "480p"),
+            "ratio": os.environ.get("HARYAI_RATIO"),
+            "verbose": True,
+        }
     if backend == "seedance":
         return {
             "cache_dir": cache_dir,
@@ -311,7 +325,7 @@ class TestGenCGVideoPipeline(unittest.TestCase):
     def setUpClass(cls):
         if not BACKEND:
             raise RuntimeError(
-                "Set CG_VIDEO_BACKEND to 'seedance', 'minimax-h3', 'happywan', or 'loopling' "
+                "Set CG_VIDEO_BACKEND to 'seedance', 'minimax-h3', 'happywan', 'loopling', or 'haryai' "
                 "before running a real generation test"
             )
         if not TASKS_ENV:
@@ -875,6 +889,217 @@ class TestLooplingOffline(unittest.TestCase):
             self.assertEqual(self.calls, [])
             with self.assertRaisesRegex(cloud_api.CloudAPIAuthError, "loopling.ai/developers/keys"):
                 self.model(resolution="480p").infer(self.request)
+
+
+class TestHaryAIOffline(unittest.TestCase):
+    """Exercise the provider protocol with a temporary cache and no network."""
+
+    API = "https://api.haryai.com/api"
+    TASK = "task_9f2c41d07ab34e5c"
+    LINK = "https://api.haryai.com/v1/media/clip.mp4"
+    MP4 = b"\x00\x00\x00\x18ftypmp42"
+
+    def setUp(self):
+        from models.gen_cg_video import VideoGenerationInput
+
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.cache = stack.enter_context(tempfile.TemporaryDirectory())
+        stack.enter_context(mock.patch.dict(os.environ, {"HARYAI_API_KEY": "offline"}))
+        stack.enter_context(mock.patch("requests.Session.request", autospec=True, side_effect=self.serve))
+        self.sleep = stack.enter_context(mock.patch("models.common.cloud_api.time.sleep"))
+        self.request = VideoGenerationInput("text_to_video", "The gates open.", 5)
+        # The last answer of a list repeats.
+        self.answers = {
+            "submit": [self.reply(200, id=self.TASK)],
+            "poll": [self.reply(200, id=self.TASK, status="queued"),
+                     self.reply(200, id=self.TASK, status="running"),
+                     self.reply(200, id=self.TASK, status="succeeded", content={"video_url": self.LINK},
+                                usage={"completion_tokens": 108000, "total_tokens": 108000})],
+            "download": [mock.Mock(ok=True, status_code=200, content=self.MP4)],
+        }
+        self.calls = []
+
+    @staticmethod
+    def reply(status, /, **body):
+        response = mock.Mock(ok=status < 400, status_code=status, headers={}, text=str(body))
+        response.json.return_value = body
+        return response
+
+    def gateway_page(self, status=502):
+        response = mock.Mock(ok=status < 400, status_code=status, headers={}, text="<html>load balancer</html>")
+        response.json.side_effect = ValueError("not JSON")
+        return response
+
+    def serve(self, session, method, url, **options):
+        kind = {("POST", f"{self.API}/v3/contents/generations/tasks"): "submit",
+                ("GET", f"{self.API}/v3/contents/generations/tasks/{self.TASK}"): "poll",
+                ("POST", f"{self.API}/v1/services/aigc/video-generation/video-synthesis"): "submit",
+                ("GET", f"{self.API}/v1/tasks/{self.TASK}"): "poll",
+                ("GET", self.LINK): "download"}[method, url]
+        self.calls.append((kind, url, dict(session.headers), options))
+        queue = self.answers[kind]
+        answer = queue.pop(0) if len(queue) > 1 else queue[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def bodies(self):
+        return [options["json"] for kind, _, _, options in self.calls if kind == "submit"]
+
+    def model(self, checkpoint="doubao-seedance-2-0-260128", **options):
+        from models.gen_cg_video import HaryAIModel
+
+        model = HaryAIModel(checkpoint, cache_dir=self.cache, **options)
+        self.addCleanup(model.unload)
+        return model
+
+    def test_ark_request_modes(self):
+        from models.common import cloud_api
+        from models.gen_cg_video import VideoGenerationInput
+
+        red, blue = (Image.new("RGB", (320, 320), color) for color in ("red", "blue"))
+        urls = {id(image): cloud_api.image_to_data_uri(cloud_api.image_to_png_bytes(image))
+                for image in (red, blue)}
+        model = self.model(resolution="720P", generate_audio=False)
+        for mode, images, ratio, expected in (
+            ("text_to_video", {}, "16:9", ()),
+            ("first_frame_to_video", {"first_frame": red}, "adaptive", (("first_frame", red),)),
+            ("first_last_frame_to_video", {"first_frame": red, "last_frame": blue}, "adaptive",
+             (("first_frame", red), ("last_frame", blue))),
+            ("reference_to_video", {"reference_images": (red, blue)}, "16:9",
+             (("reference_image", red), ("reference_image", blue))),
+        ):
+            with self.subTest(mode=mode):
+                self.assertEqual(model.infer(VideoGenerationInput(mode, "Gates", 5.0, **images)), self.MP4)
+                self.assertEqual(self.bodies()[-1], {
+                    "model": "doubao-seedance-2-0-260128",
+                    "content": [{"type": "text", "text": "Gates"}] + [
+                        {"type": "image_url", "image_url": {"url": urls[id(image)]}, "role": role}
+                        for role, image in expected],
+                    "duration": 5, "resolution": "720p", "ratio": ratio,
+                    "generate_audio": False, "watermark": False, "seed": 42,
+                })
+        self.assertEqual(model.last_call_info["usage"]["total_tokens"], 108000)
+        for kind, _, headers, options in self.calls:
+            if kind == "download":
+                self.assertNotIn("Authorization", headers)
+            else:
+                self.assertEqual(headers["Authorization"], "Bearer offline")
+                self.assertFalse(options["allow_redirects"])
+        self.model("kling-4.5-preview-cn", resolution="1080p").infer(self.request)
+        self.assertNotIn("seed", self.bodies()[-1])
+        with self.assertRaisesRegex(ValueError, "whole number"):
+            model.infer(VideoGenerationInput("text_to_video", "Gates", 4.5))
+
+    def test_dashscope_models(self):
+        from models.common import cloud_api
+        from models.gen_cg_video import VideoGenerationInput
+
+        image = Image.new("RGB", (320, 320))
+        request = VideoGenerationInput("first_frame_to_video", "Gates", 5, first_frame=image)
+        url = cloud_api.image_to_data_uri(cloud_api.image_to_png_bytes(image))
+        done = self.reply(200, output={"task_id": self.TASK, "task_status": "SUCCEEDED", "video_url": self.LINK},
+                          usage={"duration": 5})
+        for checkpoint, seed in (("happywan", {}), ("wan3.0-video", {"seed": 42})):
+            with self.subTest(checkpoint=checkpoint):
+                self.answers["submit"] = [self.reply(200, output={"task_id": self.TASK, "task_status": "PENDING"})]
+                self.answers["poll"] = [self.reply(200, output={"task_status": "RUNNING"}), done]
+                self.assertEqual(self.model(checkpoint).infer(request), self.MP4)
+                self.assertEqual(self.bodies()[-1], {
+                    "model": checkpoint,
+                    "input": {"prompt": "Gates", "media": [{"type": "first_frame", "url": url}]},
+                    "parameters": {"duration": 5, "resolution": "720P", "ratio": "adaptive",
+                                   "audio": True, "watermark": False, **seed},
+                })
+        self.assertEqual({headers.get("X-DashScope-Async") for kind, _, headers, _ in self.calls
+                          if kind == "submit"}, {"enable"})
+        self.answers["poll"] = [self.reply(200, output={
+            "task_status": "FAILED", "code": "DataInspectionFailed", "message": "Blocked."})]
+        with self.assertRaisesRegex(cloud_api.CloudTaskFailed, "failed, not charged: Blocked"):
+            self.model("happywan").infer(self.request)
+
+    def test_unclear_submission_is_never_repeated(self):
+        import requests
+        from models.common import cloud_api
+        from models.gen_cg_video import VideoGenerationInput
+
+        for number, unclear in enumerate((
+            requests.ReadTimeout("read timed out"), requests.exceptions.ChunkedEncodingError("cut off"),
+            self.gateway_page(), self.gateway_page(200), self.reply(200),
+        )):
+            with self.subTest(number=number):
+                self.calls.clear()
+                self.answers["submit"] = [unclear]
+                request = VideoGenerationInput("text_to_video", f"Gates {number}", 5)
+                with self.assertRaisesRegex(cloud_api.CloudAPIError, "may have been accepted and charged"):
+                    self.model().infer(request)
+                with self.assertRaisesRegex(cloud_api.CloudAPIError, "may have been accepted without a task ID"):
+                    self.model().infer(request)
+                self.assertEqual(len(self.calls), 1)
+
+    def test_refusal_is_final_and_shown(self):
+        from models.common import cloud_api
+
+        message = "Your balance has run out."
+        refusals = [
+            self.reply(400, error={"code": "InvalidParameter", "message": message}),
+            self.reply(401, error={"code": "", "message": message, "type": "new_api_error"}),
+            self.reply(402, code=402, message=message),
+            self.reply(429, error={"code": "RateLimitExceeded", "message": message}),
+            self.reply(503, error={"code": "model_not_found", "message": message}),
+        ]
+        accepted = self.answers["submit"][0]
+        self.answers["submit"] = [*refusals, accepted]
+        for refusal in refusals:
+            with self.subTest(status=refusal.status_code), self.assertRaisesRegex(
+                    cloud_api.CloudAPIError, f"HTTP {refusal.status_code}: {message}"):
+                self.model().infer(self.request)
+        self.sleep.assert_not_called()
+        self.assertEqual(self.model().infer(self.request), self.MP4)
+
+    def test_failed_task_may_be_submitted_again(self):
+        from models.common import cloud_api
+
+        self.answers["poll"].insert(0, self.reply(200, id=self.TASK, status="failed", error={
+            "code": "OutputVideoSensitiveContentDetected", "message": "The output was refused."}))
+        with self.assertRaisesRegex(cloud_api.CloudTaskFailed, "not charged: The output was refused"):
+            self.model().infer(self.request)
+        self.assertEqual(self.model().infer(self.request), self.MP4)
+        self.assertEqual(len(self.bodies()), 2)
+
+    def test_accepted_task_survives_poll_errors_and_is_collected(self):
+        import requests
+        from models.common import cloud_api
+
+        done = self.answers["poll"][-1]
+        # One run: errors while polling are retried.
+        self.answers["poll"] = [requests.ConnectionError("reset"), self.gateway_page(), done]
+        self.answers["download"].insert(0, requests.ConnectionError("reset"))
+        self.assertEqual(self.model(max_retries=2, resolution="480p").infer(self.request), self.MP4)
+        self.assertEqual(len(self.bodies()), 1)
+
+        # Several runs: the saved task is collected, never submitted again.
+        self.calls.clear()
+        self.answers["poll"] = [requests.ReadTimeout("read timed out"), self.reply(200), done]
+        self.answers["download"].insert(0, requests.ConnectionError("reset"))
+        for _ in range(3):
+            with self.assertRaisesRegex(cloud_api.CloudAPIError, f"Task {self.TASK} was accepted") as caught:
+                self.model(max_retries=0).infer(self.request)
+            self.assertEqual(caught.exception.task_id, self.TASK)
+        resumed = self.model()
+        self.assertEqual(resumed.infer(self.request), self.MP4)
+        self.assertTrue(resumed.last_call_info["resumed"])
+        self.assertEqual(len(self.bodies()), 1)
+
+        self.calls.clear()
+        with mock.patch.dict(os.environ, {"HARYAI_API_KEY": ""}):
+            cached = self.model()
+            self.assertEqual(cached.infer(self.request), self.MP4)
+            self.assertTrue(cached.last_call_info["cached"])
+            self.assertEqual(self.calls, [])
+            with self.assertRaisesRegex(cloud_api.CloudAPIAuthError, "haryai.com/en/dashboard"):
+                self.model(resolution="1080p").infer(self.request)
 
 
 if __name__ == "__main__":
