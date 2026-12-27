@@ -748,7 +748,9 @@ class MiniMaxH3Model:
 
     def _submit(self, payload: dict[str, Any]) -> str:
         response = self._unwrap(
-            self.client.request("POST", "/v1/video_generation", json_body=payload)
+            self.client.request(
+                "POST", "/v1/video_generation", json_body=payload, billed=True
+            )
         )
         task_id = response.get("task_id")
         if not task_id:

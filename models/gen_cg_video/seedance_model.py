@@ -246,7 +246,7 @@ class SeedanceModel:
 
     def _submit(self, payload: dict[str, Any]) -> str:
         response = self._unwrap(self.client.request(
-            "POST", "/contents/generations/tasks", json_body=payload
+            "POST", "/contents/generations/tasks", json_body=payload, billed=True
         ))
         task_id = response.get("id") or response.get("task_id")
         if not task_id:
