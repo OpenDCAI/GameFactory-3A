@@ -1,0 +1,14 @@
+Recover a browser game's speed rule and normalize it
+
+Analyze the page at <url> or the saved bundle <artifact> with REA. I own the page or have permission to inspect it. Follow the exe2code workflow in agent_skills/extensions/exe2code/SKILL.md. Repository paths are relative to the repository root. For the saved bundle, use analyze_javascript_application. For the live page, use inspect_web_page or analyze_web_bundle. Confirm the rule with a runtime probe.
+
+Answer these questions with evidence.
+
+1. Where is the speed variable updated, and is the increment per frame or per real second?
+2. What clamps it, and is the check before or after the add?
+3. Which event advances distance and score?
+4. To confirm at runtime, wrap the update function, sample the speed at least 40 times, and fit it against the frame count. Report the display rate and the maximum deviation.
+
+State the rule as a formula and name the exact source locations. Then add a frame-rate-normalized variant that keeps the same start, cap and 60 Hz acceleration, with a 30/60/120 Hz comparison.
+
+Deliver the formula, the probe CSV, the observed display rate, the normalized variant and the comparison table.
