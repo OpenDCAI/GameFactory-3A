@@ -35,9 +35,7 @@ Two classes of check here, and the second is the one that matters.
 
 from __future__ import annotations
 
-import json
 import math
-import struct
 import sys
 import tempfile
 from pathlib import Path
@@ -1787,7 +1785,7 @@ def test_mesh_texture_survives() -> None:
     # enough: what is under test is the plumbing, not the image.
     png = bytes.fromhex(
         "89504e470d0a1a0a0000000d494844520000000100000001080200000090"
-        "7753de0000000c4944415408d763f8cfc0000003010100189dd1a2000000"
+        "7753de0000000c4944415408d763f8cfc000000301010018dd8db0000000"
         "0049454e44ae426082"
     )
 
@@ -2673,6 +2671,24 @@ def test_assembly_chain_group_mirror() -> None:
 # ---- human: figures and what they wear --------------------------------------
 
 
+def test_fit_wearable_asset() -> None:
+    """Exercise the public entry point without starting Blender."""
+    from unittest.mock import patch
+
+    from operators.gen_3d_object.funcs.code.code_asset import fit_wearable_asset
+    from operators.gen_3d_object.funcs.code.code_asset_templates.human_template import wearable_fit
+
+    inputs = dict(body="body.glb", clothing="coat.glb", output="fitted.glb",
+                  coverage="upper_body", save_blend=False)
+    with patch.object(wearable_fit, "fit_wearable", autospec=True) as worker:
+        report = fit_wearable_asset(**inputs)
+
+    worker.assert_called_once()
+    forwarded = inputs.items() <= worker.call_args.kwargs.items() and report is worker.return_value
+    check("wearable fitting forwards the inputs and returns the worker report", forwarded)
+    assert forwarded
+
+
 def test_human_construct_kit_follows_limb() -> None:
     """A figure is a body plus what it wears, and the kit must follow the body.
 
@@ -3261,6 +3277,7 @@ def main() -> int:
     test_assembly_parent_into_nodes()
     test_assembly_unresolvable_refused()
     test_assembly_chain_group_mirror()
+    test_fit_wearable_asset()
     test_human_construct_kit_follows_limb()
     test_human_measure_foot_and_leg_from_geometry()
     test_human_measure_landmarks_from_vertices()

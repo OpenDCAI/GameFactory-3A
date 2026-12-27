@@ -1171,6 +1171,7 @@ STUB_BACKENDS: dict[str, dict[str, Any]] = {
         "seedance": StubVideoModel,
         "minimax-h3": StubVideoModel,
         "happywan": StubVideoModel,
+        "loopling": StubVideoModel,
     },
     "audio": {
         "local": StubQwen3TTSModel,

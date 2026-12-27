@@ -12,10 +12,10 @@ Geometry checks are adapted from https://github.com/img2threejs/img2threejs.
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import Any, Callable, Literal, Sequence
 
+from . import code_asset_templates as _templates
 from .code_asset_templates import routing as _routing
 
 # --------------------------------------------------------------------------

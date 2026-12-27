@@ -318,8 +318,10 @@ def read_glb_mesh(data: bytes) -> dict[str, Any]:
     uvs: list[tuple[float, float]] = []
     indices: list[int] = []
     material_runs: list[dict[str, Any]] = []
+    has_uvs = False
 
-    def add_mesh(mesh_index: int, matrix: Sequence[float]) -> None:
+    def add_mesh(mesh_index: int, matrix: Sequence[float], node_name: str) -> None:
+        nonlocal has_uvs
         # The inverse transpose of the upper 3x3, for the normals. A non-uniform
         # node scale makes the forward matrix wrong for them, and the symptom is
         # lighting that reads as a modelling error rather than as a bad import.
@@ -355,6 +357,7 @@ def read_glb_mesh(data: bytes) -> dict[str, Any]:
             # primitive without them still contributes placeholders — a short
             # UV list would silently shift every following part's texturing.
             if "TEXCOORD_0" in attributes:
+                has_uvs = True
                 uvs.extend(
                     (float(u), float(v))
                     for u, v in _read_accessor(doc, binary, attributes["TEXCOORD_0"])
@@ -376,13 +379,14 @@ def read_glb_mesh(data: bytes) -> dict[str, Any]:
                 "start": run_start,
                 "count": len(local_indices),
                 "material": primitive.get("material"),
+                "name": node_name or doc["meshes"][mesh_index].get("name", ""),
             })
 
     def walk(node_index: int, parent: Sequence[float]) -> None:
         node = doc["nodes"][node_index]
         matrix = _multiply(parent, _node_matrix(node))
         if node.get("mesh") is not None:
-            add_mesh(node["mesh"], matrix)
+            add_mesh(node["mesh"], matrix, node.get("name", ""))
         for child in node.get("children", ()):
             walk(child, matrix)
 
@@ -411,7 +415,7 @@ def read_glb_mesh(data: bytes) -> dict[str, Any]:
         "high": high,
         "material_runs": material_runs,
         "materials": _read_materials(doc, binary),
-        "has_uvs": any(u != 0.0 or v != 0.0 for u, v in uvs),
+        "has_uvs": has_uvs,
     }
 
 

@@ -1,12 +1,12 @@
 """Split armour meshes into anatomical regions using measured landmarks.
 
-Classification uses triangle centroids in normalized Y-up coordinates.
+Keep named plates intact. Classify unlabelled triangles by their Y-up centroids.
 Triangles are retained whole, with their UVs and materials.
 """
 from __future__ import annotations
 
 import math
-from typing import Any, Callable, Sequence
+from typing import Any, Sequence
 
 from .armour_fit import SLOTS
 
@@ -122,18 +122,6 @@ def _ctx_from_measured(asset: dict[str, Any], measured: dict[str, Any]
     }
 
 
-def _mesh_space_landmarks(source: str, *, trim: Sequence[float] | None = None
-                          ) -> dict[str, Any]:
-    """Return landmarks in the centered, longest-axis-normalized mesh frame."""
-
-    from models.common.glb_writer import load_mesh_asset
-    from . import figure_fit
-
-    asset = load_mesh_asset(source, trim)
-    measured = figure_fit.measure_figure(source, trim=trim)
-    return _ctx_from_measured(asset, measured)
-
-
 def classify_point(point: Sequence[float], ctx: dict[str, Any]) -> str:
     """Which region a point of a T-pose mesh belongs to."""
 
@@ -195,83 +183,29 @@ def classify_point(point: Sequence[float], ctx: dict[str, Any]) -> str:
     return "torso"
 
 
-def _extract(asset: dict[str, Any],
-             keep: Callable[[Vec3], bool]) -> dict[str, Any] | None:
-    """Triangles whose centroid passes ``keep``, re-indexed."""
-
-    positions: Sequence[Vec3] = asset["positions"]
-    normals = asset["normals"]
-    uvs = asset.get("uvs") or [(0.0, 0.0)] * len(positions)
-    indices = asset["indices"]
-
-    remap: dict[int, int] = {}
-    new_positions: list[Vec3] = []
-    new_normals: list[Vec3] = []
-    new_uvs: list[tuple[float, float]] = []
-    new_indices: list[int] = []
-
-    for triangle in range(len(indices) // 3):
-        corners = indices[triangle * 3:triangle * 3 + 3]
-        centroid = tuple(
-            sum(positions[index][axis] for index in corners) / 3.0
-            for axis in range(3)
-        )
-        if not keep(centroid):  # type: ignore[arg-type]
+def _ensure_outward(mesh: dict[str, Any]) -> None:
+    """Orient disconnected solids independently. Preserve nested cavity walls."""
+    points, indices = mesh["positions"], mesh["indices"]
+    islands = _islands(mesh, range(0, len(indices), 3))
+    bounds = [_bounds(mesh, island) for island in islands] if len(islands) > 1 else []
+    for index, island in enumerate(islands):
+        volume = 0.0
+        for offset in island:
+            a, b, c = (points[i] for i in indices[offset:offset + 3])
+            volume += _dot3(a, _cross3(b, c))
+        if volume >= 0:
             continue
-        for index in corners:
-            if index not in remap:
-                remap[index] = len(new_positions)
-                new_positions.append(positions[index])
-                new_normals.append(normals[index])
-                new_uvs.append(uvs[index])
-            new_indices.append(remap[index])
-
-    if len(new_indices) < 9:
-        return None
-    _ensure_outward(new_positions, new_normals, new_indices)
-    xs = [p[0] for p in new_positions]
-    ys = [p[1] for p in new_positions]
-    zs = [p[2] for p in new_positions]
-    extent = (max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs))
-    long_axis = "xyz"[extent.index(max(extent))]
-    extracted: dict[str, Any] = {
-        "positions": new_positions,
-        "normals": new_normals,
-        "uvs": new_uvs,
-        "indices": new_indices,
-        "triangles": len(new_indices) // 3,
-        "has_uvs": any(u != 0.0 or v != 0.0 for u, v in new_uvs),
-        "long_axis": long_axis,
-        "materials": list(asset.get("materials") or []),
-        "material_runs": [{
-            "start": 0,
-            "count": len(new_indices),
-            "material": 0,
-        }],
-    }
-    return extracted
-
-
-def _ensure_outward(positions: list[Vec3], normals: list[Vec3],
-                    indices: list[int]) -> None:
-    """Reverse triangle winding when the subset has negative signed volume."""
-
-    volume = 0.0
-    for triangle in range(len(indices) // 3):
-        ia, ib, ic = indices[triangle * 3:triangle * 3 + 3]
-        a, b, c = positions[ia], positions[ib], positions[ic]
-        volume += (
-            a[0] * (b[1] * c[2] - b[2] * c[1])
-            + a[1] * (b[2] * c[0] - b[0] * c[2])
-            + a[2] * (b[0] * c[1] - b[1] * c[0])
-        )
-    if volume >= 0.0:
-        return
-    for triangle in range(len(indices) // 3):
-        base = triangle * 3
-        indices[base + 1], indices[base + 2] = indices[base + 2], indices[base + 1]
-    for index, vector in enumerate(normals):
-        normals[index] = (-vector[0], -vector[1], -vector[2])
+        if bounds:
+            box = bounds[index]
+            if any(all(lo < a and b < hi for (lo, hi), (a, b) in zip(outer, box))
+                   for outer in bounds):
+                continue
+        vertices = set()
+        for offset in island:
+            indices[offset + 1], indices[offset + 2] = indices[offset + 2], indices[offset + 1]
+            vertices.update(indices[offset:offset + 3])
+        for i in vertices:
+            mesh["normals"][i] = tuple(-v for v in mesh["normals"][i])
 
 
 def _dot3(a: Sequence[float], b: Sequence[float]) -> float:
@@ -382,14 +316,11 @@ def _apply_linear(matrix: tuple[Vec3, Vec3, Vec3], vector: Sequence[float]
     )
 
 
-_ARM_SLOTS = frozenset({"shoulder", "upperarm", "forearm", "hand"})
-
-
 def align_limb_piece(mesh: dict[str, Any], slot: str, side: str | None
                      ) -> dict[str, Any]:
     """Rotate an arm cut so its principal axis matches the T-pose bone."""
 
-    if slot not in _ARM_SLOTS:
+    if LONG_AXIS.get(slot) != "x":
         return mesh
     positions: list[Vec3] = list(mesh["positions"])
     if len(positions) < 8:
@@ -420,13 +351,109 @@ def align_limb_piece(mesh: dict[str, Any], slot: str, side: str | None
     mesh["normals"] = [
         _norm3(_apply_linear(rotation, n)) for n in mesh["normals"]
     ]
-    xs = [p[0] for p in mesh["positions"]]
-    ys = [p[1] for p in mesh["positions"]]
-    zs = [p[2] for p in mesh["positions"]]
-    extent = (max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs))
-    mesh["long_axis"] = "xyz"[extent.index(max(extent))]
     mesh["aligned"] = True
     return mesh
+
+
+def _bounds(mesh: dict[str, Any], offsets: Sequence[int]) -> list[tuple[float, float]]:
+    points = mesh["positions"]
+    vertices = {i for start in offsets for i in mesh["indices"][start:start + 3]}
+    return [(min(points[i][axis] for i in vertices), max(points[i][axis] for i in vertices))
+            for axis in range(3)]
+
+
+def _islands(asset: dict[str, Any], offsets: Sequence[int]) -> list[list[int]]:
+    """Group triangles sharing edges, including edges split at UV seams."""
+    keys = {}
+    vertices = []
+    for point in asset["positions"]:
+        key = tuple(round(v, 7) for v in point)
+        vertices.append(keys.setdefault(key, len(keys)))
+    indices = asset["indices"]
+    parent = {i: i for i in offsets}
+
+    def root(i: int) -> int:
+        while i != parent[i]:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    owners = {}
+    for i in offsets:
+        a, b, c = (vertices[j] for j in indices[i:i + 3])
+        for u, v in ((a, b), (b, c), (c, a)):
+            if u != v:
+                other = owners.setdefault((min(u, v), max(u, v)), i)
+                parent[root(i)] = root(other)
+    groups: dict[int, list[int]] = {}
+    for i in offsets:
+        groups.setdefault(root(i), []).append(i)
+    return list(groups.values())
+
+
+def _close_surface(mesh: dict[str, Any]) -> bool:
+    """Give a single open, oriented surface a thin inner wall along its normal."""
+    points, faces = mesh["positions"], mesh["indices"]
+    keys = [tuple(round(v, 7) for v in point) for point in points]
+    edges = {}
+    normals = {}
+    for i in range(0, len(faces), 3):
+        a, b, c = faces[i:i + 3]
+        if len({keys[a], keys[b], keys[c]}) < 3:
+            continue
+        ab = tuple(y - x for x, y in zip(points[a], points[b]))
+        ac = tuple(y - x for x, y in zip(points[a], points[c]))
+        normal = _cross3(ab, ac)
+        for u, v in ((a, b), (b, c), (c, a)):
+            old = normals.get(keys[u], (0, 0, 0))
+            normals[keys[u]] = tuple(x + y for x, y in zip(old, normal))
+            edge = keys[u], keys[v]
+            reverse = keys[v], keys[u]
+            if edge in edges or (reverse in edges and edges[reverse] is None):
+                raise SegmentError(f"{mesh['region']}: inconsistent or non-manifold edges. "
+                                   "Check the source or use segment_armour=False.")
+            if reverse in edges:
+                edges[reverse] = None
+            else:
+                edges[edge] = (u, v)
+
+    rim = [edge for edge in edges.values() if edge is not None]
+    if not rim:
+        return False
+    if (len({keys[a] for a, _ in rim}) != len(rim)
+            or len(_islands(mesh, range(0, len(faces), 3))) != 1):
+        raise SegmentError(f"{mesh['region']}: cannot safely thicken disconnected or "
+                           "branching surfaces. Separate the plates or use segment_armour=False.")
+
+    # One offset per geometric vertex keeps seams welded across UV splits.
+    depth = max(max(axis) - min(axis) for axis in zip(*points)) * 0.01
+    n = len(points)
+    inner = []
+    for point, key in zip(points, keys):
+        if key not in normals or not any(normals[key]):
+            raise SegmentError(f"{mesh['region']}: degenerate surface has no offset direction")
+        inner.append(tuple(x - depth * d for x, d in zip(point, _norm3(normals[key]))))
+    points.extend(inner)
+    mesh["normals"].extend([tuple(-v for v in normal) for normal in mesh["normals"]])
+    mesh["uvs"] *= 2
+    runs = mesh["material_runs"]
+    runs.extend([{**run, "start": run["start"] + len(faces)} for run in runs])
+    faces.extend([v + n for i in range(0, len(faces), 3) for v in faces[i:i + 3][::-1]])
+    runs.append({"start": len(faces), "count": len(rim) * 6, "material": None})
+    # The rim is a hard edge. Reusing the front and back normals here
+    # interpolates opposite vectors through zero across the side wall.
+    for a, b in rim:
+        for triangle in ((b, a, a + n), (b, a + n, b + n)):
+            u, v, w = (points[i] for i in triangle)
+            normal = _norm3(_cross3(tuple(y - x for x, y in zip(u, v)),
+                                   tuple(y - x for x, y in zip(u, w))))
+            start = len(points)
+            points.extend((u, v, w))
+            mesh["normals"].extend([normal] * 3)
+            mesh["uvs"].extend([(0.0, 0.0)] * 3)
+            faces.extend((start, start + 1, start + 2))
+    mesh["triangles"] = len(faces) // 3
+    return True
 
 
 def segment_mesh(
@@ -444,49 +471,60 @@ def segment_mesh(
     apply ``guide`` landmark fractions to the source Y-span; fail without a guide.
     """
 
-    from models.common.glb_writer import load_mesh_asset
+    from models.common.glb_writer import load_mesh_asset, select_triangles
     from . import figure_fit
 
     asset = load_mesh_asset(source, trim)
-    measured = None
-    reason = None
-    try:
-        measured = figure_fit.measure_figure(source, trim=trim)
-        reason = _unusable_for_cut(measured)
-        if reason is not None:
-            measured = None
-    except ValueError as exc:
-        reason = str(exc)
+    # A closed plate can span multiple anatomical bands. Cutting its sides
+    # independently from its caps would turn one solid into several open shells.
+    groups: dict[str, list[int]] = {}
+    unlabelled: list[int] = []
+    for run in asset["material_runs"]:
+        name = str(run.get("name") or "").lower().removeprefix("plate-").removeprefix("armour-")
+        offsets = range(run["start"], run["start"] + run["count"], 3)
+        if name in REGION_SLOTS:
+            groups.setdefault(name, []).extend(offsets)
+        else:
+            unlabelled.extend(offsets)
 
-    cut_guide = "armour"
-    if measured is None:
-        if not guide:
-            raise SegmentError(
-                f"{source}: {reason or 'could not measure a T-pose'}"
-            )
-        measured = figure_fit.measure_figure(guide)
-        cut_guide = "body"
+    cut_guide = "nodes"
+    if unlabelled and (regions is None or not set(regions).issubset(groups)):
+        try:
+            measured = figure_fit.measure_figure(source, trim=trim)
+            reason = _unusable_for_cut(measured)
+            if reason:
+                raise SegmentError(reason)
+            cut_guide = "armour"
+        except ValueError as exc:
+            if not guide:
+                raise SegmentError(f"{source}: {exc}") from exc
+            measured = figure_fit.measure_figure(guide)
+            cut_guide = "body"
+            if info is not None:
+                info["cut_guide_reason"] = str(exc)
+
+        ctx = _ctx_from_measured(asset, measured)
+        positions, indices = asset["positions"], asset["indices"]
+        for island in _islands(asset, unlabelled):
+            # Keep individual shells intact, even when the asset lost its node names.
+            bounds = _bounds(asset, island)
+            if max(hi - lo for lo, hi in bounds) < ctx["span"] * 0.45:
+                centre = tuple((lo + hi) / 2 for lo, hi in bounds)
+                region = classify_point(centre, ctx)
+                if region == "waist" and centre[1] < (ctx["hip_y"] + ctx["waist_y"]) / 2:
+                    region = "hip"
+                groups.setdefault(region, []).extend(island)
+                continue
+            for offset in island:
+                corners = indices[offset:offset + 3]
+                centroid = tuple(sum(positions[i][axis] for i in corners) / 3
+                                 for axis in range(3))
+                groups.setdefault(classify_point(centroid, ctx), []).append(offset)
+
     if info is not None:
         info["cut_guide"] = cut_guide
-        if reason:
-            info["cut_guide_reason"] = reason
-
-    ctx = _ctx_from_measured(asset, measured)
-    if info is not None:
-        info["drop_cape"] = bool(ctx.get("drop_cape"))
-        if ctx.get("drop_cape"):
-            positions = asset["positions"]
-            indices = asset["indices"]
-            cape = 0
-            for triangle in range(len(indices) // 3):
-                corners = indices[triangle * 3:triangle * 3 + 3]
-                centroid = tuple(
-                    sum(positions[index][axis] for index in corners) / 3.0
-                    for axis in range(3)
-                )
-                if classify_point(centroid, ctx) == "_cape":
-                    cape += 1
-            info["stripped_cape_triangles"] = cape
+        info["stripped_cape_triangles"] = len(groups.get("_cape", ()))
+        info["drop_cape"] = bool(info["stripped_cape_triangles"])
     wanted = set(regions) if regions is not None else set(REGION_SLOTS)
     unknown = wanted - set(REGION_SLOTS)
     if unknown:
@@ -496,19 +534,19 @@ def segment_mesh(
         )
 
     pieces: dict[str, dict[str, Any]] = {}
-    for region in sorted(wanted):
-        extracted = _extract(
-            ctx["asset"],
-            lambda point, name=region: classify_point(point, ctx) == name,
-        )
-        if extracted is None or extracted["triangles"] < min_triangles:
+    for region in sorted(wanted.intersection(groups)):
+        if not groups[region] or len(groups[region]) < min_triangles:
             continue
+        extracted = select_triangles(asset, sorted(groups[region]))
         extracted["region"] = region
         extracted["slot"], extracted["side"] = REGION_SLOTS[region]
+        if _close_surface(extracted) and info is not None:
+            info.setdefault("thickened", []).append(region)
+        _ensure_outward(extracted)
         align_limb_piece(extracted, extracted["slot"], extracted["side"])
-        extracted["long_axis"] = (
-            extracted.get("long_axis") or LONG_AXIS[extracted["slot"]]
-        )
+        points = extracted["positions"]
+        spans = [max(p[i] for p in points) - min(p[i] for p in points) for i in range(3)]
+        extracted["long_axis"] = "xyz"[spans.index(max(spans))]
         pieces[region] = extracted
 
     if not pieces:
@@ -530,23 +568,22 @@ def write_segments(
     from pathlib import Path
 
     from models.common.glb_writer import write_raw_mesh_glb
+    from ..compose import DEFAULT_MATERIALS
 
     directory = Path(out_dir)
     directory.mkdir(parents=True, exist_ok=True)
     written: dict[str, str] = {}
-    steel = material or {
-        "baseColor": [0.62, 0.64, 0.68, 1.0],
-        "metallic": 1.0,
-        "roughness": 0.24,
-    }
+    steel = material or DEFAULT_MATERIALS["steel"]
     for region, mesh in pieces.items():
-        textured = any(
-            (entry or {}).get("image")
-            for entry in (mesh.get("materials") or ())
+        used = {run["material"] for run in mesh.get("material_runs", ())} - {None}
+        textured = mesh.get("has_uvs") and any(
+            i in used and entry and (entry.get("image") or entry.get("mrImage"))
+            for i, entry in enumerate(mesh.get("materials") or ())
         )
+        keep_materials = textured or (material is None and len(used) > 1)
         written[region] = write_raw_mesh_glb(
             mesh, directory / f"{region}.glb",
-            name=region, material=None if textured else steel,
+            name=region, material=None if keep_materials else steel,
         )
     return written
 
