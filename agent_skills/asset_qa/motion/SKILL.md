@@ -2,6 +2,10 @@
 
 Describe a motion in JSON and let the code solve it into a BVH and an animated GLB. The code lives in `<repo_path>/operators/gen_motion/funcs/vibe_motion_utils`, where `<repo_path>` is the repository root. The parameter reference is the header of `motion_utils/program.py`.
 
+For a local rigid part, vertex deformation, or a single pose on an already
+bound mesh, see the [3D editing guide](../3d_object/edit_3d_object.md).
+Use this skill for rigging, weight generation, motion clips, and retargeting.
+
 ## Workflow
 
 Five steps. If the result is not right, edit the `config` and run again; do not edit the code.
