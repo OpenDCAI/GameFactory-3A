@@ -391,6 +391,7 @@ namespace A3Game.EngineAdapters
 
             // 5. Ground shockwave ring and dust skirt (only if ground is found below).
             float maxLife = life * 3.6f;
+#if A3GAME_VFX_PHYSICS
             if (options.groundEffects && Physics.Raycast(
                     position + Vector3.up * 0.05f, Vector3.down, out var hit,
                     Mathf.Max(0.1f, options.groundProbeDistance), ~0, QueryTriggerInteraction.Ignore))
@@ -422,6 +423,7 @@ namespace A3Game.EngineAdapters
                 SetSorting(skirt, 4f);
                 systems.Add(skirt);
             }
+#endif
 
             foreach (var ps in systems) ps.Play();
             if (Application.isPlaying)

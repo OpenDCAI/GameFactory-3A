@@ -14,9 +14,9 @@ are fallbacks for projects without a suitable asset.
 - For UE5, read `<REPO_PATH>/engine_adapters/ue5/vfx/editor/vfx_functions.py` and call its Python API
   inside Unreal Editor.
 - For Unity, read
-  `<REPO_PATH>/engine_adapters/unity3d/vfx/Runtime/A3Game_VFX.cs`. Copy it together
-  with `<REPO_PATH>/engine_adapters/unity3d/vfx/A3GameSoftParticle.shader` under the
-  target project's `Assets/` directory before referencing the class. See "Unity Shader Setup" below.
+  `<REPO_PATH>/engine_adapters/unity3d/vfx/Runtime/A3Game_VFX.cs`. Copy it, the adjacent
+  `A3Game.VFX.Runtime.asmdef`, and `<REPO_PATH>/engine_adapters/unity3d/vfx/A3GameSoftParticle.shader`
+  into a dedicated folder under `Assets/`. See "Unity Shader Setup" below.
 - Keep engine-specific code out of host Python and model/operator modules.
 
 For Mechanic tasks, `UEClient` remains the only host-side Unreal API. Use the VFX
@@ -113,6 +113,7 @@ to unused parameters, so preview one instance before applying a batch change.
 - Treat positions and sizes as meters.
 - Require the built-in `com.unity.modules.particlesystem` module. Add it to
   `Packages/manifest.json` when a stripped-down project has disabled it.
+- The `.asmdef` enables explosion ground effects only when `com.unity.modules.physics` is installed.
 
 ### Unity Shader Setup
 
