@@ -15,8 +15,8 @@ are fallbacks for projects without a suitable asset.
   inside Unreal Editor.
 - For Unity, read
   `<REPO_PATH>/engine_adapters/unity3d/vfx/Runtime/A3Game_VFX.cs`. Copy it together
-  with `A3Game_SoftParticle.shader` from the same folder under the target project's
-  `Assets/` directory before referencing the class. See "Unity Shader Setup" below.
+  with `<REPO_PATH>/engine_adapters/unity3d/vfx/A3GameSoftParticle.shader` under the
+  target project's `Assets/` directory before referencing the class. See "Unity Shader Setup" below.
 - Keep engine-specific code out of host Python and model/operator modules.
 
 For Mechanic tasks, `UEClient` remains the only host-side Unreal API. Use the VFX
@@ -117,7 +117,7 @@ to unused parameters, so preview one instance before applying a batch change.
 ### Unity Shader Setup
 
 The procedural effects look up `A3Game/SoftParticle` with `Shader.Find`. Copy
-`A3Game_SoftParticle.shader` next to `A3Game_VFX.cs`; it works in the built-in
+`A3GameSoftParticle.shader` next to `A3Game_VFX.cs`; it works in the built-in
 pipeline and URP. Without it, the code falls back to URP `Particles/Unlit` or
 built-in `Particles/Standard Unlit` and sets blend mode, keywords, and render queue
 3000 itself, but that path is less predictable across pipelines.
@@ -127,7 +127,7 @@ built-in `Particles/Standard Unlit` and sets blend mode, keywords, and render qu
 - Add `A3Game/SoftParticle` to *Project Settings > Graphics > Always Included
   Shaders*.
 - Or keep a reference to it under a `Resources/` folder, for example a material
-  `Assets/Resources/A3Game_SoftParticle.mat` that uses the shader.
+  `Assets/Resources/A3GameSoftParticle.mat` that uses the shader.
 
 In a player build, a missing shader produces square or opaque particles; check this
 before shipping. The editor always finds it, so editor previews do not prove it.
