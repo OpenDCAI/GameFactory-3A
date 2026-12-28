@@ -1,0 +1,10 @@
+{
+    "name": "A3Game.VFX.Runtime",
+    "versionDefines": [
+        {
+            "name": "com.unity.modules.physics",
+            "expression": "1.0.0",
+            "define": "A3GAME_VFX_PHYSICS"
+        }
+    ]
+}
