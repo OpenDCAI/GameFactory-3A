@@ -6,6 +6,7 @@ Offline HappyWan and loopling checks and real generation from a local JSONL file
 Offline only:
     python -m unittest test.test_cg_video_gen.TestHappyWanOffline
     python -m unittest test.test_cg_video_gen.TestLooplingOffline
+    python -m unittest test.test_cg_video_gen.TestAtlasCloudOffline
 
 The selected backend is loaded once, then every JSONL task is sent through the
 real gen_cg_video pipeline and each generated MP4 is verified. This is the
@@ -48,6 +49,12 @@ HappyWan API (configure DASHSCOPE_API_KEY and the workspace first):
 loopling API:
     LOOPLING_API_KEY=... \
     CG_VIDEO_BACKEND=loopling \
+    CG_VIDEO_TEST_TASKS=/path/to/cg_tasks.jsonl \
+    python test/test_cg_video_gen.py
+
+Atlas Cloud API:
+    ATLASCLOUD_API_KEY=... \
+    CG_VIDEO_BACKEND=atlascloud \
     CG_VIDEO_TEST_TASKS=/path/to/cg_tasks.jsonl \
     python test/test_cg_video_gen.py
 
@@ -268,6 +275,13 @@ def _backend_kwargs(backend: str, runtime: str | None) -> dict[str, Any]:
             "ratio": os.environ.get("LOOPLING_RATIO"),
             "verbose": True,
         }
+    if backend == "atlascloud":
+        return {
+            "cache_dir": cache_dir,
+            "resolution": os.environ.get("ATLASCLOUD_RESOLUTION", "720p"),
+            "ratio": os.environ.get("ATLASCLOUD_RATIO", "auto"),
+            "verbose": True,
+        }
     if backend == "seedance":
         return {
             "cache_dir": cache_dir,
@@ -311,7 +325,7 @@ class TestGenCGVideoPipeline(unittest.TestCase):
     def setUpClass(cls):
         if not BACKEND:
             raise RuntimeError(
-                "Set CG_VIDEO_BACKEND to 'seedance', 'minimax-h3', 'happywan', or 'loopling' "
+                "Set CG_VIDEO_BACKEND to 'seedance', 'minimax-h3', 'happywan', 'loopling', or 'atlascloud' "
                 "before running a real generation test"
             )
         if not TASKS_ENV:
@@ -875,6 +889,110 @@ class TestLooplingOffline(unittest.TestCase):
             self.assertEqual(self.calls, [])
             with self.assertRaisesRegex(cloud_api.CloudAPIAuthError, "loopling.ai/developers/keys"):
                 self.model(resolution="480p").infer(self.request)
+
+
+class TestAtlasCloudOffline(unittest.TestCase):
+    """Exercise the Atlas Cloud protocol with a temporary cache and no network."""
+
+    API = "https://api.atlascloud.ai/api/v1"
+    LINK = "https://media.example/clip.mp4"
+    MP4 = b"\x00\x00\x00\x18ftypmp42"
+
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.cache = stack.enter_context(tempfile.TemporaryDirectory())
+        stack.enter_context(mock.patch.dict(os.environ, {"ATLASCLOUD_API_KEY": "offline"}))
+        self.http = stack.enter_context(mock.patch("requests.Session.request", autospec=True))
+        stack.enter_context(mock.patch("models.common.cloud_api.time.sleep"))
+        self.submitted = self.reply(id="pred-1", status="processing")
+        self.done = self.reply(id="pred-1", status="completed", outputs=[self.LINK])
+        self.video = mock.Mock(ok=True, status_code=200, content=self.MP4)
+
+    @staticmethod
+    def reply(**data):
+        response = mock.Mock(ok=True, status_code=200)
+        response.json.return_value = {"code": 200, "message": "success", "data": data}
+        return response
+
+    def model(self, checkpoint="bytedance/seedance-2.6-flash", **options):
+        from models.gen_cg_video import AtlasCloudModel
+
+        model = AtlasCloudModel(checkpoint, cache_dir=self.cache, **options)
+        self.addCleanup(model.unload)
+        return model
+
+    def test_request_modes_and_endpoints(self):
+        from models.common import cloud_api
+        from models.gen_cg_video import VideoGenerationInput
+
+        red, blue = (Image.new("RGB", (320, 240), color) for color in ("red", "blue"))
+        uri = lambda image: cloud_api.image_to_data_uri(cloud_api.image_to_png_bytes(image))  # noqa: E731
+        model = self.model(resolution="1080P", generate_audio=False)
+        cases = (
+            ("text_to_video", {}, "text-to-video", {}),
+            ("first_frame_to_video", {"first_frame": red}, "image-to-video", {"image": uri(red)}),
+            ("first_last_frame_to_video", {"first_frame": red, "last_frame": blue}, "image-to-video",
+             {"image": uri(red), "last_image": uri(blue)}),
+            ("reference_to_video", {"reference_images": (blue, red)}, "reference-to-video",
+             {"reference_images": [uri(blue), uri(red)]}),
+        )
+        for mode, images, task, extra in cases:
+            with self.subTest(mode=mode):
+                self.http.reset_mock()
+                self.http.side_effect = [self.submitted, self.done, self.video]
+                data = model.infer(VideoGenerationInput(mode, "Gates", 5.0, **images))
+                self.assertEqual(data, self.MP4)
+                post, poll, download = self.http.call_args_list
+                self.assertEqual(post.args[1:3], ("POST", f"{self.API}/model/generateVideo"))
+                self.assertEqual(post.kwargs["json"], {
+                    "model": f"bytedance/seedance-2.6-flash/{task}", "prompt": "Gates", "duration": 5,
+                    "resolution": "1080p", "aspect_ratio": "auto", "generate_audio": False,
+                    "seed": 42, "watermark": False, **extra,
+                })
+                self.assertEqual(poll.args[1:3], ("GET", f"{self.API}/model/prediction/pred-1"))
+                self.assertEqual(download.args[2], self.LINK)
+                self.assertEqual(post.args[0].headers["Authorization"], "Bearer offline")
+                self.assertNotIn("Authorization", download.args[0].headers)
+                self.assertEqual(model.last_call_info["task_id"], "pred-1")
+
+    def test_task_suffix_in_model_path_is_normalised(self):
+        for checkpoint in ("bytedance/seedance-2.6-flash/text-to-video", "bytedance/seedance-2.6-flash/"):
+            self.assertEqual(self.model(checkpoint).model_path, "bytedance/seedance-2.6-flash")
+
+    def test_cache_and_failures(self):
+        from models.common import cloud_api
+        from models.gen_cg_video import VideoGenerationInput
+
+        request = VideoGenerationInput("text_to_video", "Gates", 5)
+        model = self.model()
+        self.http.side_effect = [self.submitted, self.done, self.video]
+        model.infer(request)
+        self.http.reset_mock()
+        self.assertEqual(model.infer(request), self.MP4)
+        self.http.assert_not_called()
+        self.assertTrue(model.last_call_info["cached"])
+
+        other = VideoGenerationInput("text_to_video", "Failing", 5)
+        for status in ("failed", "timeout"):
+            with self.subTest(status=status):
+                self.http.side_effect = [self.submitted, self.reply(id="pred-1", status=status)]
+                with self.assertRaises(cloud_api.CloudTaskFailed):
+                    model.infer(other)
+
+    def test_errors(self):
+        from models.common import cloud_api
+        from models.gen_cg_video import VideoGenerationInput
+
+        request = VideoGenerationInput("text_to_video", "Gates", 5)
+        with self.assertRaises(ValueError):
+            self.model().infer(VideoGenerationInput("text_to_video", "Gates", 4.5))
+        self.http.side_effect = [self.submitted, self.reply(id="pred-1", status="completed", outputs=[])]
+        with self.assertRaisesRegex(cloud_api.CloudAPIError, "HTTPS video URL"):
+            self.model().infer(request)
+        with mock.patch.dict(os.environ, {"ATLASCLOUD_API_KEY": ""}):
+            with self.assertRaisesRegex(cloud_api.CloudAPIAuthError, "utm_campaign=GameFactory-3A"):
+                self.model().infer(VideoGenerationInput("text_to_video", "No key", 5))
 
 
 if __name__ == "__main__":

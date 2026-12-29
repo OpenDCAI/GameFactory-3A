@@ -154,6 +154,7 @@ rather than silently routing the request to a different model.
 | MiniMax Hailuo 2.3 API | yes | yes | no | no | Cloud T2V and I2V only |
 | MiniMax H3 local / ComfyUI | yes | yes | yes | yes | Local controlled generation with substantial hardware and storage |
 | loopling cloud API | yes | by model | by model | by model | Cloud generation with video models from several providers through one key |
+| Atlas Cloud API | yes | yes | yes | yes | Cloud generation with Seedance, Wan, Kling and other video models through one key |
 
 Choose the route deliberately. Cloud calls may cost credits; the local MiniMax
 path needs a capable NVIDIA GPU, a compatible CUDA/PyTorch stack, large RAM/VRAM,
@@ -168,10 +169,11 @@ before the first call **pause and follow *Paid cloud backend* in
 (<https://console.volcengine.com/ark> for Seedance,
 <https://modelstudio.console.alibabacloud.com/> for HappyWan,
 <https://platform.minimax.io/user-center/basic-information/interface-key> for
-MiniMax, <https://loopling.ai/developers/keys> for loopling),
+MiniMax, <https://loopling.ai/developers/keys> for loopling,
+<https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=GameFactory-3A> for Atlas Cloud),
 state the estimated cost as clips × duration × resolution including
 retries, ask the user to buy access and supply `ARK_API_KEY`, `DASHSCOPE_API_KEY`,
-`MINIMAX_API_KEY`, or `LOOPLING_API_KEY`, and wait for an explicit answer.
+`MINIMAX_API_KEY`, `LOOPLING_API_KEY`, or `ATLASCLOUD_API_KEY`, and wait for an explicit answer.
 
 ## Common CLI usage
 
@@ -399,6 +401,33 @@ accepted clip is collected at no extra cost, and a submission that got no clear
 answer is repeated under its first idempotency key. A failed clip is not charged.
 The wait lasts until the deadline the API sets for the clip, even beyond `--timeout`.
 
+## Atlas Cloud API
+
+[Atlas Cloud](https://www.atlascloud.ai/docs?utm_source=github&utm_medium=link&utm_campaign=GameFactory-3A) serves video models from several
+vendors (Seedance, Wan, Kling and others) through one API. Create a key at
+<https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=GameFactory-3A>.
+
+```bash
+bash scripts/asset_env_setup/cg_video/cloud_api_install.sh
+export ATLASCLOUD_API_KEY="your-api-key"
+
+python pipeline/assets_gen/gen_cg_video/run.py \
+  --backend atlascloud \
+  --ckpt bytedance/seedance-2.6-flash \
+  --mode first_frame_to_video \
+  --first-frame /absolute/path/first.png \
+  --prompt "The gates open." \
+  --duration-sec 5 \
+  --resolution 720p
+```
+
+`--ckpt` overrides `ATLASCLOUD_MODEL` (default `bytedance/seedance-2.6-flash`) and
+names a model family. The wrapper appends `/text-to-video`, `/image-to-video` or
+`/reference-to-video` from the mode, so the family must offer that task. The public
+list <https://api.atlascloud.ai/api/v1/models> shows every model id. Resolution, ratio
+and duration limits differ per model and are checked by the API; the ratio defaults to
+`auto`. The shared seed is forwarded.
+
 ## Tests, QA, and cost controls
 
 Run a free contract check first:
@@ -408,6 +437,7 @@ python test/harness/smoke.py --kind cg_video --backend seedance
 python test/harness/smoke.py --kind cg_video --backend minimax-h3
 python test/harness/smoke.py --kind cg_video --backend happywan
 python test/harness/smoke.py --kind cg_video --backend loopling
+python test/harness/smoke.py --kind cg_video --backend atlascloud
 ```
 
 Use `<REPO_PATH>/test/test_cg_video_gen.py` for real API or local checkpoint generation only
