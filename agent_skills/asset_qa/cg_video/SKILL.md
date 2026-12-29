@@ -155,6 +155,7 @@ rather than silently routing the request to a different model.
 | MiniMax H3 local / ComfyUI | yes | yes | yes | yes | Local controlled generation with substantial hardware and storage |
 | loopling cloud API | yes | by model | by model | by model | Cloud generation with video models from several providers through one key |
 | HaryAI cloud API | yes | yes | yes | by model | Cloud generation with Seedance, Kling, HappyWan or Wan 3.0 through a third-party gateway |
+| Atlas Cloud API | yes | yes | yes | yes | Cloud generation with Seedance, Wan, Kling and other video models through one key |
 
 Choose the route deliberately. Cloud calls may cost credits; the local MiniMax
 path needs a capable NVIDIA GPU, a compatible CUDA/PyTorch stack, large RAM/VRAM,
@@ -170,10 +171,11 @@ before the first call **pause and follow *Paid cloud backend* in
 <https://modelstudio.console.alibabacloud.com/> for HappyWan,
 <https://platform.minimax.io/user-center/basic-information/interface-key> for
 MiniMax, <https://loopling.ai/developers/keys> for loopling,
-<https://haryai.com/en/dashboard> for HaryAI),
+<https://haryai.com/en/dashboard> for HaryAI,
+<https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=GameFactory-3A> for Atlas Cloud),
 state the estimated cost as clips × duration × resolution including
 retries, ask the user to buy access and supply `ARK_API_KEY`, `DASHSCOPE_API_KEY`,
-`MINIMAX_API_KEY`, `LOOPLING_API_KEY`, or `HARYAI_API_KEY`, and wait for an explicit answer.
+`MINIMAX_API_KEY`, `LOOPLING_API_KEY`, `HARYAI_API_KEY`, or `ATLASCLOUD_API_KEY`, and wait for an explicit answer.
 
 ## Common CLI usage
 
@@ -396,10 +398,12 @@ Images are uploaded to loopling and kept there for 7 days after their last use.
 Each clip request carries `metadata: {"client": "3AGameFactory"}` and nothing about
 the user.
 
-If a run stops, start the same command again with the same key and cache. An
-accepted clip is collected at no extra cost, and a submission that got no clear
-answer is repeated under its first idempotency key. A failed clip is not charged.
-The wait lasts until the deadline the API sets for the clip, even beyond `--timeout`.
+If a run stops, follow the recovery instructions for the selected backend.
+Accepted clips may be collected without an additional charge, depending on the
+backend. Do not blindly resubmit a request whose submission status is unclear:
+the backend may not support idempotency, and duplicate submissions may incur
+additional charges. A failed clip is not charged only when the provider confirms
+that policy.
 
 ## HaryAI cloud API
 
@@ -435,6 +439,33 @@ submission that got no clear answer is not repeated. The error names the checkpo
 look for the task on the dashboard, and delete that file only if it is not there. A failed
 task is refunded.
 
+## Atlas Cloud API
+
+[Atlas Cloud](https://www.atlascloud.ai/docs?utm_source=github&utm_medium=link&utm_campaign=GameFactory-3A) serves video models from several
+vendors (Seedance, Wan, Kling and others) through one API. Create a key at
+<https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=GameFactory-3A>.
+
+```bash
+bash scripts/asset_env_setup/cg_video/cloud_api_install.sh
+export ATLASCLOUD_API_KEY="your-api-key"
+
+python pipeline/assets_gen/gen_cg_video/run.py \
+  --backend atlascloud \
+  --ckpt bytedance/seedance-2.6-flash \
+  --mode first_frame_to_video \
+  --first-frame /absolute/path/first.png \
+  --prompt "The gates open." \
+  --duration-sec 5 \
+  --resolution 720p
+```
+
+`--ckpt` overrides `ATLASCLOUD_MODEL` (default `bytedance/seedance-2.6-flash`) and
+names a model family. The wrapper appends `/text-to-video`, `/image-to-video` or
+`/reference-to-video` from the mode, so the family must offer that task. The public
+list <https://api.atlascloud.ai/api/v1/models> shows every model id. Resolution, ratio
+and duration limits differ per model and are checked by the API; the ratio defaults to
+`auto`. The shared seed is forwarded.
+
 ## Tests, QA, and cost controls
 
 Run a free contract check first:
@@ -445,6 +476,7 @@ python test/harness/smoke.py --kind cg_video --backend minimax-h3
 python test/harness/smoke.py --kind cg_video --backend happywan
 python test/harness/smoke.py --kind cg_video --backend loopling
 python test/harness/smoke.py --kind cg_video --backend haryai
+python test/harness/smoke.py --kind cg_video --backend atlascloud
 ```
 
 Use `<REPO_PATH>/test/test_cg_video_gen.py` for real API or local checkpoint generation only

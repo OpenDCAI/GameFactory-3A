@@ -20,7 +20,8 @@ subdirectories of it.
 | Asset task | Skill | Use it for |
 |---|---|---|
 | Image preparation and T-pose generation | `<REPO_PATH>/agent_skills/asset_qa/image/SKILL.md` | Single-object reconstruction inputs, character T-pose images, alpha preparation, and image QA |
-| 3D object generation and review | `<REPO_PATH>/agent_skills/asset_qa/3d_object/SKILL.md` | Props, avatars, weapons, mesh quality, provenance, and ship-readiness |
+| 3D object generation and review | `<REPO_PATH>/agent_skills/asset_qa/3d_object/SKILL.md` | Props, avatars, and engine review |
+| Local 3D mesh and motion edits | [3D editing guide](3d_object/edit_3d_object.md) | Surface repair, facial animation, secondary motion, and posing existing meshes |
 | Imported asset orientation | `<REPO_PATH>/agent_skills/asset_qa/3d_object/orientation_review.md` | Forward axis, scale, ground contact, attachment points, and engine import review |
 | 3D scene generation | `<REPO_PATH>/agent_skills/asset_qa/3d_scene/SKILL.md` | Scene generation or assembly, layout, environment quality, and scene-level review |
 | Motion | `<REPO_PATH>/agent_skills/asset_qa/motion/SKILL.md` | Rigging, generation/fetch, retargeting, import, and in-game motion review |
@@ -79,7 +80,7 @@ money, so the agent must **stop and ask** rather than assume a key exists.
 | 3D object | Tripo, then Meshy. TokenHub for HY3D and Hi3D. | <https://platform.tripo3d.ai/api-keys>, <https://www.meshy.ai/api>, <https://console.cloud.tencent.com/tokenhub/apikey> | `TRIPO_API_KEY`, `MESHY_API_KEY`, `TOKENHUB_API_KEY` |
 | Image / T-pose | Seedream via Volcengine Ark | <https://console.volcengine.com/ark> | `ARK_API_KEY` |
 | Audio | Seed Audio 1.0 for dialogue/SFX, Ark Seed Audio 1.5 for dialogue, ElevenLabs SFX v3 for effects and Music v2.5 for BGM | <https://console.volcengine.com/speech/>, <https://console.volcengine.com/ark>, <https://elevenlabs.io/app/api/api-keys> | `SEED_AUDIO_API_KEY`, `ARK_API_KEY`, `ELEVENLABS_API_KEY` |
-| CG video | Seedance via Ark, then MiniMax Hailuo. HappyWan or HappyWan Prime via Model Studio, loopling, or HaryAI is also available. | <https://console.volcengine.com/ark>, <https://platform.minimax.io/user-center/basic-information/interface-key>, <https://modelstudio.console.alibabacloud.com/>, <https://loopling.ai/developers/keys>, <https://haryai.com/en/dashboard> | `ARK_API_KEY`, `MINIMAX_API_KEY`, `DASHSCOPE_API_KEY`, `LOOPLING_API_KEY`, `HARYAI_API_KEY` |
+| CG video | Seedance via Ark, then MiniMax Hailuo. HappyWan or HappyWan Prime via Model Studio, loopling, HaryAI, or Atlas Cloud is also available. | <https://console.volcengine.com/ark>, <https://platform.minimax.io/user-center/basic-information/interface-key>, <https://modelstudio.console.alibabacloud.com/>, <https://loopling.ai/developers/keys>, <https://haryai.com/en/dashboard>, <https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=GameFactory-3A> | `ARK_API_KEY`, `MINIMAX_API_KEY`, `DASHSCOPE_API_KEY`, `LOOPLING_API_KEY`, `HARYAI_API_KEY`, `ATLASCLOUD_API_KEY` |
 
 Before the first paid call:
 
