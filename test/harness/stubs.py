@@ -1172,6 +1172,7 @@ STUB_BACKENDS: dict[str, dict[str, Any]] = {
         "minimax-h3": StubVideoModel,
         "happywan": StubVideoModel,
         "loopling": StubVideoModel,
+        "haryai": StubVideoModel,
         "atlascloud": StubVideoModel,
     },
     "audio": {
