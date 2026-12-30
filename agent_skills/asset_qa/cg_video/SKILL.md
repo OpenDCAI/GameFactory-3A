@@ -156,6 +156,7 @@ rather than silently routing the request to a different model.
 | loopling cloud API | yes | by model | by model | by model | Cloud generation with video models from several providers through one key |
 | HaryAI cloud API | yes | yes | yes | by model | Cloud generation with Seedance, Kling, HappyWan or Wan 3.0 through a third-party gateway |
 | Atlas Cloud API | yes | yes | yes | yes | Cloud generation with Seedance, Wan, Kling and other video models through one key |
+| MartLLM API | yes | yes | yes | yes | Cloud generation with Seedance, Kling, Wan, Veo and other video models through one key |
 
 Choose the route deliberately. Cloud calls may cost credits; the local MiniMax
 path needs a capable NVIDIA GPU, a compatible CUDA/PyTorch stack, large RAM/VRAM,
@@ -172,10 +173,11 @@ before the first call **pause and follow *Paid cloud backend* in
 <https://platform.minimax.io/user-center/basic-information/interface-key> for
 MiniMax, <https://loopling.ai/developers/keys> for loopling,
 <https://haryai.com/en/dashboard> for HaryAI,
-<https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=GameFactory-3A> for Atlas Cloud),
+<https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=GameFactory-3A> for Atlas Cloud,
+<https://martllm.com/signup?ref=agent:gamefactory-3a&next=/dashboard/keys> for MartLLM),
 state the estimated cost as clips × duration × resolution including
 retries, ask the user to buy access and supply `ARK_API_KEY`, `DASHSCOPE_API_KEY`,
-`MINIMAX_API_KEY`, `LOOPLING_API_KEY`, `HARYAI_API_KEY`, or `ATLASCLOUD_API_KEY`, and wait for an explicit answer.
+`MINIMAX_API_KEY`, `LOOPLING_API_KEY`, `HARYAI_API_KEY`, `ATLASCLOUD_API_KEY`, or `MARTLLM_API_KEY`, and wait for an explicit answer.
 
 ## Common CLI usage
 
@@ -466,6 +468,42 @@ list <https://api.atlascloud.ai/api/v1/models> shows every model id. Resolution,
 and duration limits differ per model and are checked by the API; the ratio defaults to
 `auto`. The shared seed is forwarded.
 
+## MartLLM API
+
+[MartLLM](https://martllm.com/docs/media?ref=agent:gamefactory-3a) serves video models from
+several makers (Seedance, Kling, Wan, Veo and others) through one API key, paid from a
+prepaid balance. Create a key at
+<https://martllm.com/signup?ref=agent:gamefactory-3a&next=/dashboard/keys>.
+
+```bash
+bash scripts/asset_env_setup/cg_video/cloud_api_install.sh
+export MARTLLM_API_KEY="your-api-key"
+
+python pipeline/assets_gen/gen_cg_video/run.py \
+  --backend martllm \
+  --ckpt bytedance/seedance-2-6-flash \
+  --mode first_frame_to_video \
+  --first-frame /absolute/path/first.png \
+  --prompt "The gates open." \
+  --duration-sec 5 \
+  --resolution 720p
+```
+
+`--ckpt` overrides `MARTLLM_MODEL` (default `bytedance/seedance-2-6-flash`, a family whose
+text-to-video, image-to-video or reference-to-video model is picked from the mode). Any
+other value is a full model id from the public list
+<https://api.martllm.com/v1/models?type=video>, used as given, so it must make the mode
+asked. `GET https://api.martllm.com/v1/models/<id>` lists the durations, resolutions and
+ratios a model takes; the API refuses any other before anything is charged. With a first
+frame the clip takes the frame's shape unless `--ratio` is given; other tasks default to
+16:9. The shared seed is forwarded. Each clip request carries
+`metadata: {"client": "3AGameFactory"}` and nothing about the user.
+
+If a run stops, start the same command again with the same key and cache: an accepted
+clip is collected without paying again, and a submission that got no clear answer is
+repeated under the same `Idempotency-Key`, which MartLLM answers within 24 hours with the
+job it already started. A failed, canceled or expired clip is not charged.
+
 ## Tests, QA, and cost controls
 
 Run a free contract check first:
@@ -477,6 +515,7 @@ python test/harness/smoke.py --kind cg_video --backend happywan
 python test/harness/smoke.py --kind cg_video --backend loopling
 python test/harness/smoke.py --kind cg_video --backend haryai
 python test/harness/smoke.py --kind cg_video --backend atlascloud
+python test/harness/smoke.py --kind cg_video --backend martllm
 ```
 
 Use `<REPO_PATH>/test/test_cg_video_gen.py` for real API or local checkpoint generation only

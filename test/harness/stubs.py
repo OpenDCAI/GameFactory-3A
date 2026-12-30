@@ -1174,6 +1174,7 @@ STUB_BACKENDS: dict[str, dict[str, Any]] = {
         "loopling": StubVideoModel,
         "haryai": StubVideoModel,
         "atlascloud": StubVideoModel,
+        "martllm": StubVideoModel,
     },
     "audio": {
         "local": StubQwen3TTSModel,
