@@ -503,6 +503,8 @@ If a run stops, start the same command again with the same key and cache: an acc
 clip is collected without paying again, and a submission that got no clear answer is
 repeated under the same `Idempotency-Key`, which MartLLM answers within 24 hours with the
 job it already started. A failed, canceled or expired clip is not charged.
+Finished files are kept for about 3 hours. On `artifact_expired`, delete the checkpoint named
+in the error only if the user agrees to pay for a new clip.
 
 ## Tests, QA, and cost controls
 

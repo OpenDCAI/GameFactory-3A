@@ -44,6 +44,8 @@ API_BASE = "https://api.martllm.com/v1"
 SIGNUP_URL = "https://martllm.com/signup?ref=agent:gamefactory-3a&next=/dashboard/keys"
 SUBMIT_PATH = "/video/generations"
 DEFAULT_MODEL = "bytedance/seedance-2-6-flash"
+# The API's error code for a finished clip whose file is no longer kept.
+FILE_EXPIRED = "artifact_expired"
 
 # A family names one model per request mode; any other model_path is a full model id.
 FAMILIES: dict[str, dict[VideoGenerationMode, str]] = {
@@ -68,6 +70,13 @@ def _refused(error: Exception) -> bool:
     payload = getattr(error, "payload", None)
     return (bool(_error_message(payload)) and "type" in payload["error"]
             and error.status not in (409, 500))
+
+
+def _file_expired(error: Exception) -> bool:
+    """Whether the API says the finished clip's file is no longer kept."""
+    payload = getattr(error, "payload", None)
+    detail = payload.get("error") if isinstance(payload, dict) else None
+    return isinstance(detail, dict) and detail.get("code") == FILE_EXPIRED
 
 
 def _digest(value: Any) -> Any:
@@ -288,6 +297,9 @@ class MartLLMModel:
                 except cloud_api.CloudTaskFailed:
                     raise
                 except cloud_api.CloudAPIError as exc:
+                    if _file_expired(exc):
+                        # Charged and gone: only the user may allow another paid clip.
+                        raise store.mark_terminal(job_id, FILE_EXPIRED) from exc
                     exc.task_id = job_id
                     reason = str(exc).rstrip(".")
                     exc.args = (f"{reason}. Clip {job_id} was accepted. Run the same request "

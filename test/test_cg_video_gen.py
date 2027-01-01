@@ -1393,6 +1393,32 @@ class TestMartLLMOffline(unittest.TestCase):
         first, second = (call[2]["Idempotency-Key"] for call in self.sent("submit"))
         self.assertNotEqual(first, second)
 
+    def test_expired_file_stops_until_the_checkpoint_is_removed(self):
+        from models.common import cloud_api
+        from models.gen_cg_video import VideoGenerationInput
+
+        request = VideoGenerationInput("text_to_video", "Gates", 5)
+        finished = self.answers["download"][0]
+        # Any other 404 says nothing about the file, so the clip stays collectable.
+        self.answers["download"] = [
+            self.reply(404, error={"type": "not_found_error", "code": code, "message": "Gone."})
+            for code in ("not_found", "artifact_expired")] + [finished]
+        with self.assertRaisesRegex(cloud_api.CloudAPIError, "again to collect it at no extra cost"):
+            self.model().infer(request)
+        for _ in range(2):
+            with self.assertRaisesRegex(cloud_api.CloudTaskFailed, "artifact_expired and cannot be resumed") as caught:
+                self.model().infer(request)
+            self.assertNotIn("no extra cost", str(caught.exception))
+            self.assertEqual(caught.exception.task_id, self.JOB)
+        # The second run stopped at the checkpoint, without another request.
+        self.assertEqual((len(self.sent("submit")), len(self.sent("download"))), (1, 2))
+
+        checkpoint, = (Path(self.cache) / "martllm" / "pending").glob("*.json")
+        self.assertIn(str(checkpoint), str(caught.exception))
+        checkpoint.unlink()
+        self.assertEqual(self.model().infer(request), self.MP4)
+        self.assertEqual(len(self.sent("submit")), 2)
+
     def test_errors(self):
         from models.common import cloud_api
         from models.gen_cg_video import VideoGenerationInput
