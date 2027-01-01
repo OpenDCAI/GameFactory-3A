@@ -1,7 +1,7 @@
 """
 test/test_cg_video_gen.py
 
-Offline HappyWan, loopling, HaryAI, Atlas Cloud and MartLLM checks and real generation from a local JSONL file.
+Offline HappyWan, loopling, HaryAI, Atlas Cloud, MartLLM and AI API checks and real generation from a local JSONL file.
 
 Offline only:
     python -m unittest test.test_cg_video_gen.TestHappyWanOffline
@@ -9,11 +9,12 @@ Offline only:
     python -m unittest test.test_cg_video_gen.TestHaryAIOffline
     python -m unittest test.test_cg_video_gen.TestAtlasCloudOffline
     python -m unittest test.test_cg_video_gen.TestMartLLMOffline
+    python -m unittest test.test_cg_video_gen.TestAIAPINetworkOffline
 
 The selected backend is loaded once, then every JSONL task is sent through the
 real gen_cg_video pipeline and each generated MP4 is verified. This is the
 single real-generation test entry point for Seedance API, HappyWan API, loopling
-API, HaryAI API, Atlas Cloud API, MartLLM API, and the MiniMax API and local runtimes. The lightweight operator contract checks remain
+API, HaryAI API, Atlas Cloud API, MartLLM API, AI API, and the MiniMax API and local runtimes. The lightweight operator contract checks remain
 in test/harness/.
 
 Backend selection is deliberately explicit so an agent cannot accidentally
@@ -69,6 +70,12 @@ Atlas Cloud API:
 MartLLM API:
     MARTLLM_API_KEY=... \
     CG_VIDEO_BACKEND=martllm \
+    CG_VIDEO_TEST_TASKS=/path/to/cg_tasks.jsonl \
+    python test/test_cg_video_gen.py
+
+AI API (aiapi.network):
+    AI_API_KEY=... \
+    CG_VIDEO_BACKEND=aiapi-network \
     CG_VIDEO_TEST_TASKS=/path/to/cg_tasks.jsonl \
     python test/test_cg_video_gen.py
 
@@ -310,6 +317,13 @@ def _backend_kwargs(backend: str, runtime: str | None) -> dict[str, Any]:
             "ratio": os.environ.get("MARTLLM_RATIO"),
             "verbose": True,
         }
+    if backend == "aiapi-network":
+        return {
+            "cache_dir": cache_dir,
+            "resolution": os.environ.get("AIAPI_NETWORK_RESOLUTION", "480p"),
+            "ratio": os.environ.get("AIAPI_NETWORK_RATIO"),
+            "verbose": True,
+        }
     if backend == "seedance":
         return {
             "cache_dir": cache_dir,
@@ -353,7 +367,7 @@ class TestGenCGVideoPipeline(unittest.TestCase):
     def setUpClass(cls):
         if not BACKEND:
             raise RuntimeError(
-                "Set CG_VIDEO_BACKEND to 'seedance', 'minimax-h3', 'happywan', 'loopling', 'haryai', 'atlascloud', or 'martllm' "
+                "Set CG_VIDEO_BACKEND to 'seedance', 'minimax-h3', 'happywan', 'loopling', 'haryai', 'atlascloud', 'martllm', or 'aiapi-network' "
                 "before running a real generation test"
             )
         if not TASKS_ENV:
@@ -1433,6 +1447,175 @@ class TestMartLLMOffline(unittest.TestCase):
         with mock.patch.dict(os.environ, {"MARTLLM_API_KEY": ""}):
             with self.assertRaisesRegex(cloud_api.CloudAPIAuthError, "ref=agent:gamefactory-3a"):
                 self.model().infer(VideoGenerationInput("text_to_video", "No key", 5))
+
+
+class TestAIAPINetworkOffline(unittest.TestCase):
+    """Exercise the AI API protocol with a temporary cache and no network."""
+
+    API = "https://api.aiapi.network/v1"
+    JOB = "job_3Kd8"
+    LINK = f"{API}/files/file_1"
+    MP4 = b"\x00\x00\x00\x18ftypmp42"
+
+    def setUp(self):
+        from models.gen_cg_video import VideoGenerationInput
+
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.cache = stack.enter_context(tempfile.TemporaryDirectory())
+        stack.enter_context(mock.patch.dict(os.environ, {"AI_API_KEY": "offline"}))
+        stack.enter_context(mock.patch("requests.Session.request", autospec=True, side_effect=self.serve))
+        self.sleep = stack.enter_context(mock.patch("models.common.cloud_api.time.sleep"))
+        self.request = VideoGenerationInput("text_to_video", "The gates open.", 5)
+        # The last answer of a list repeats.
+        self.answers = {
+            "submit": [self.reply(202, id=self.JOB, status="queued", results=[], error=None)],
+            "poll": [self.reply(200, id=self.JOB, status="running", results=[], error=None),
+                     self.reply(200, id=self.JOB, status="completed", results=[{"index": 0, "url": self.LINK}])],
+            "download": [mock.Mock(ok=True, status_code=200, content=self.MP4)],
+        }
+        self.calls = []
+
+    @staticmethod
+    def reply(status, /, **body):
+        response = mock.Mock(ok=status < 400, status_code=status, headers={}, text=str(body))
+        response.json.return_value = body
+        return response
+
+    def refusal(self, status, message="Not this one."):
+        return self.reply(status, error={"type": "some_error", "code": "c", "message": message})
+
+    def serve(self, session, method, url, **options):
+        kind = {("POST", f"{self.API}/video/generations"): "submit",
+                ("GET", f"{self.API}/video/generations/{self.JOB}"): "poll",
+                ("GET", self.LINK): "download"}[method, url]
+        self.calls.append((kind, dict(session.headers), options))
+        queue = self.answers[kind]
+        answer = queue.pop(0) if len(queue) > 1 else queue[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def submissions(self):
+        """(Idempotency-Key, body) of every submission so far."""
+        return [(headers["Idempotency-Key"], options["json"])
+                for kind, headers, options in self.calls if kind == "submit"]
+
+    def model(self, checkpoint="seedance-2-5-flash", **options):
+        from models.gen_cg_video import AIAPINetworkModel
+
+        model = AIAPINetworkModel(checkpoint, cache_dir=self.cache, **options)
+        self.addCleanup(model.unload)
+        return model
+
+    def test_request_modes(self):
+        from models.common import cloud_api
+        from models.gen_cg_video import VideoGenerationInput
+
+        red = Image.new("RGB", (320, 320), "red")
+        frame = {"image_url": cloud_api.image_to_data_uri(cloud_api.image_to_png_bytes(red))}
+        for checkpoint, mode, images, options, expected in (
+            ("seedance-2-5-flash", "text_to_video", {}, {"ratio": "9:16"},
+             {"model": "seedance-2-5-flash-text-to-video-basic", "aspect_ratio": "9:16"}),
+            ("seedance-2-5-flash", "first_frame_to_video", {"first_frame": red}, {},
+             {"model": "seedance-2-5-flash-image-to-video-basic", **frame}),
+            ("wan-3-0-image-to-video", "first_frame_to_video", {"first_frame": red}, {},
+             {"model": "wan-3-0-image-to-video", **frame}),
+        ):
+            with self.subTest(checkpoint=checkpoint, mode=mode):
+                model = self.model(checkpoint, resolution="480P", generate_audio=False, **options)
+                self.assertEqual(model.infer(VideoGenerationInput(mode, "Gates", 5.0, **images)), self.MP4)
+                self.assertEqual(self.submissions()[-1][1], {
+                    "prompt": "Gates", "duration": 5, "resolution": "480p",
+                    "generate_audio": False, "seed": 42, **expected,
+                })
+        self.assertEqual(len({key for key, _ in self.submissions()}), 3)
+        for _, headers, options in self.calls:
+            self.assertEqual(headers["Authorization"], "Bearer offline")
+            self.assertFalse(options["allow_redirects"])
+
+    def test_unsupported_settings_send_nothing(self):
+        from models.gen_cg_video import VideoGenerationInput
+
+        image = Image.new("RGB", (320, 320))
+        for request, reason in (
+            (VideoGenerationInput("first_last_frame_to_video", "Gates", 5, first_frame=image, last_frame=image),
+             "does not support first_last_frame_to_video"),
+            (VideoGenerationInput("reference_to_video", "Gates", 5, reference_images=(image,)),
+             "does not support reference_to_video"),
+            (VideoGenerationInput("text_to_video", "Gates", 4.5), "whole number"),
+        ):
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                self.model().infer(request)
+        with self.assertRaisesRegex(ValueError, "watermark"):
+            self.model(watermark=True)
+        self.assertEqual(self.calls, [])
+
+    def test_unclear_submission_is_repeated_under_the_same_key(self):
+        import requests
+        from models.common import cloud_api
+        from models.gen_cg_video import VideoGenerationInput
+
+        accepted = self.answers["submit"][0]
+        page = mock.Mock(ok=False, status_code=502, headers={}, text="<html>load balancer</html>")
+        page.json.side_effect = ValueError("not JSON")
+        for number, unclear in enumerate((
+            requests.ReadTimeout("read timed out"), page, self.refusal(503), self.refusal(409), self.reply(202),
+        )):
+            with self.subTest(number=number):
+                self.calls.clear()
+                # A refused repeat says nothing about the first attempt.
+                self.answers["submit"] = [unclear, self.refusal(402), accepted]
+                request = VideoGenerationInput("text_to_video", f"Gates {number}", 5)
+                for _ in range(2):
+                    with self.assertRaisesRegex(cloud_api.CloudAPIError, "may have been accepted and charged"):
+                        self.model().infer(request)
+                self.assertEqual(self.model().infer(request), self.MP4)
+                first, *repeats = self.submissions()
+                self.assertEqual(repeats, [first, first])
+
+    def test_refused_and_failed_jobs_may_be_submitted_again(self):
+        from models.common import cloud_api
+
+        self.answers["submit"][:0] = [self.refusal(status, "Add credit.") for status in (400, 401, 402, 429)]
+        for status in (400, 401, 402, 429):
+            with self.subTest(status=status), self.assertRaisesRegex(
+                    cloud_api.CloudAPIError, f"HTTP {status}: Add credit."):
+                self.model().infer(self.request)
+        self.sleep.assert_not_called()
+        done = self.answers["poll"][-1]
+        self.answers["poll"] = [self.reply(200, id=self.JOB, status=status, results=[], error={
+            "code": "provider_error", "message": "It broke."}) for status in ("failed", "canceled", "expired")] + [done]
+        for status in ("failed", "canceled", "expired"):
+            with self.subTest(status=status), self.assertRaisesRegex(
+                    cloud_api.CloudTaskFailed, f"{status}, not charged: It broke"):
+                self.model().infer(self.request)
+        self.assertEqual(self.model().infer(self.request), self.MP4)
+        self.assertEqual(len({key for key, _ in self.submissions()}), 8)
+
+    def test_accepted_job_is_collected_and_cached(self):
+        import requests
+        from models.common import cloud_api
+
+        done = self.answers["poll"][-1]
+        elsewhere = self.reply(200, id=self.JOB, status="completed", results=[{"url": "https://media.example/clip.mp4"}])
+        self.answers["poll"] = [requests.ReadTimeout("read timed out"), elsewhere, done]
+        for _ in range(2):
+            with self.assertRaisesRegex(cloud_api.CloudAPIError, f"Job {self.JOB} was accepted"):
+                self.model(max_retries=0).infer(self.request)
+        resumed = self.model()
+        self.assertEqual(resumed.infer(self.request), self.MP4)
+        self.assertTrue(resumed.last_call_info["resumed"])
+        self.assertEqual(len(self.submissions()), 1)
+
+        self.calls.clear()
+        with mock.patch.dict(os.environ, {"AI_API_KEY": ""}):
+            cached = self.model()
+            self.assertEqual(cached.infer(self.request), self.MP4)
+            self.assertTrue(cached.last_call_info["cached"])
+            self.assertEqual(self.calls, [])
+            with self.assertRaisesRegex(cloud_api.CloudAPIAuthError, "aiapi.network/keys"):
+                self.model(resolution="1080p").infer(self.request)
 
 
 if __name__ == "__main__":

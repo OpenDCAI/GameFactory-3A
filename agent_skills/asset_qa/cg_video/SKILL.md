@@ -157,6 +157,7 @@ rather than silently routing the request to a different model.
 | HaryAI cloud API | yes | yes | yes | by model | Cloud generation with Seedance, Kling, HappyWan or Wan 3.0 through a third-party gateway |
 | Atlas Cloud API | yes | yes | yes | yes | Cloud generation with Seedance, Wan, Kling and other video models through one key |
 | MartLLM API | yes | yes | yes | yes | Cloud generation with Seedance, Kling, Wan, Veo and other video models through one key |
+| AI API (aiapi.network) | yes | yes | no | no | Cloud T2V and I2V with Seedance, Kling, Wan, Veo and other video models through one key |
 
 Choose the route deliberately. Cloud calls may cost credits; the local MiniMax
 path needs a capable NVIDIA GPU, a compatible CUDA/PyTorch stack, large RAM/VRAM,
@@ -174,10 +175,11 @@ before the first call **pause and follow *Paid cloud backend* in
 MiniMax, <https://loopling.ai/developers/keys> for loopling,
 <https://haryai.com/en/dashboard> for HaryAI,
 <https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=GameFactory-3A> for Atlas Cloud,
-<https://martllm.com/signup?ref=agent:gamefactory-3a&next=/dashboard/keys> for MartLLM),
+<https://martllm.com/signup?ref=agent:gamefactory-3a&next=/dashboard/keys> for MartLLM,
+<https://aiapi.network/keys> for AI API),
 state the estimated cost as clips × duration × resolution including
 retries, ask the user to buy access and supply `ARK_API_KEY`, `DASHSCOPE_API_KEY`,
-`MINIMAX_API_KEY`, `LOOPLING_API_KEY`, `HARYAI_API_KEY`, `ATLASCLOUD_API_KEY`, or `MARTLLM_API_KEY`, and wait for an explicit answer.
+`MINIMAX_API_KEY`, `LOOPLING_API_KEY`, `HARYAI_API_KEY`, `ATLASCLOUD_API_KEY`, `MARTLLM_API_KEY`, or `AI_API_KEY`, and wait for an explicit answer.
 
 ## Common CLI usage
 
@@ -506,6 +508,36 @@ job it already started. A failed, canceled or expired clip is not charged.
 Finished files are kept for about 3 hours. On `artifact_expired`, delete the checkpoint named
 in the error only if the user agrees to pay for a new clip.
 
+## AI API (aiapi.network)
+
+[AI API (aiapi.network)](https://docs.aiapi.network/api-reference/video) is a hosted API for
+models from several labs, paid from prepaid credit; it is not affiliated with those labs.
+Create a key at <https://aiapi.network/keys>.
+
+```bash
+bash scripts/asset_env_setup/cg_video/cloud_api_install.sh
+export AI_API_KEY="your-api-key"
+
+python pipeline/assets_gen/gen_cg_video/run.py \
+  --backend aiapi-network \
+  --mode first_frame_to_video \
+  --first-frame /absolute/path/first.png \
+  --prompt "The gates open." \
+  --duration-sec 5 \
+  --resolution 720p
+```
+
+`--ckpt` overrides `AIAPI_NETWORK_MODEL`. The default `seedance-2-5-flash` stands for the
+text-to-video or image-to-video model of Seedance 2.5 Flash, chosen from the mode. Any other
+value is a full id from <https://aiapi.network/models/video> and must fit the mode; that
+page also gives the lengths and resolutions each model makes. The API refuses others before
+anything is charged. `--ratio` is sent only when you give it. The shared seed is forwarded.
+
+If a run stops, start the same command again with the same key and cache. An accepted job is
+collected without paying again; finished files are kept for 3 hours. A submission that got no
+clear answer is repeated under its first idempotency key, which holds for 24 hours. A failed,
+canceled or expired job is not charged.
+
 ## Tests, QA, and cost controls
 
 Run a free contract check first:
@@ -518,6 +550,7 @@ python test/harness/smoke.py --kind cg_video --backend loopling
 python test/harness/smoke.py --kind cg_video --backend haryai
 python test/harness/smoke.py --kind cg_video --backend atlascloud
 python test/harness/smoke.py --kind cg_video --backend martllm
+python test/harness/smoke.py --kind cg_video --backend aiapi-network
 ```
 
 Use `<REPO_PATH>/test/test_cg_video_gen.py` for real API or local checkpoint generation only

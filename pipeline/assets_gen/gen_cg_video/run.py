@@ -29,6 +29,7 @@ BACKENDS: dict[str, tuple[str, str]] = {
     "haryai": (DEFAULT_CKPT, "HARYAI_MODEL"),
     "atlascloud": ("bytedance/seedance-2.6-flash", "ATLASCLOUD_MODEL"),
     "martllm": ("bytedance/seedance-2-6-flash", "MARTLLM_MODEL"),
+    "aiapi-network": ("seedance-2-5-flash", "AIAPI_NETWORK_MODEL"),
 }
 
 
@@ -90,6 +91,10 @@ def load_model(
         from models.gen_cg_video import MartLLMModel
 
         return MartLLMModel(model_path=ckpt, device=device, **backend_kwargs)
+    if backend == "aiapi-network":
+        from models.gen_cg_video import AIAPINetworkModel
+
+        return AIAPINetworkModel(model_path=ckpt, device=device, **backend_kwargs)
     raise ValueError(f"Unknown backend {backend!r}. Known: {sorted(BACKENDS)}")
 
 
@@ -172,12 +177,12 @@ def main() -> None:
     parser.add_argument(
         "--resolution",
         default=None,
-        help="Cloud output resolution; defaults to 720p (Seedance, loopling, HaryAI, Atlas Cloud, MartLLM), 768P (MiniMax), or 1080P (HappyWan)",
+        help="Cloud output resolution; defaults to 720p (Seedance, loopling, HaryAI, Atlas Cloud, MartLLM, AI API), 768P (MiniMax), or 1080P (HappyWan)",
     )
     parser.add_argument(
         "--ratio",
         default=None,
-        help="Cloud aspect ratio (Seedance: 16:9, HappyWan: adaptive, loopling and HaryAI: adaptive with a first frame, else 16:9, Atlas Cloud: auto, MartLLM: the frame's shape with a first frame, else 16:9)",
+        help="Cloud aspect ratio (Seedance: 16:9, HappyWan: adaptive, loopling and HaryAI: adaptive with a first frame, else 16:9, Atlas Cloud: auto, MartLLM: the frame's shape with a first frame, else 16:9, AI API: left to the model)",
     )
     parser.add_argument("--happywan-workspace-id", default=None, help="Overrides HAPPYWAN_WORKSPACE_ID")
     parser.add_argument("--happywan-region", default=None, help="Overrides HAPPYWAN_REGION (default: cn-beijing)")
@@ -368,6 +373,18 @@ def main() -> None:
             "verbose": True,
         }
     elif args.backend == "martllm":
+        backend_kwargs = {
+            "cache_dir": args.cache_dir,
+            "timeout": args.timeout,
+            "poll_interval": 5.0 if args.poll_interval is None else args.poll_interval,
+            "max_retries": args.max_retries,
+            "resolution": args.resolution or "720p",
+            "ratio": args.ratio,
+            "generate_audio": args.generate_audio,
+            "watermark": args.watermark,
+            "verbose": True,
+        }
+    elif args.backend == "aiapi-network":
         backend_kwargs = {
             "cache_dir": args.cache_dir,
             "timeout": args.timeout,

@@ -28,6 +28,7 @@ classification, response cache, submit → poll → download) lives in
 | `gen_cg_video` | `HaryAIModel` | `gen_cg_video/haryai_model.py` | cloud API | `$HARYAI_API_KEY` + `scripts/asset_env_setup/cg_video/cloud_api_install.sh` |
 | `gen_cg_video` | `AtlasCloudModel` | `gen_cg_video/atlascloud_model.py` | cloud API | `$ATLASCLOUD_API_KEY` + `scripts/asset_env_setup/cg_video/cloud_api_install.sh` |
 | `gen_cg_video` | `MartLLMModel` | `gen_cg_video/martllm_model.py` | cloud API | `$MARTLLM_API_KEY` + `scripts/asset_env_setup/cg_video/cloud_api_install.sh` |
+| `gen_cg_video` | `AIAPINetworkModel` | `gen_cg_video/aiapi_network_model.py` | cloud API | `$AI_API_KEY` + `scripts/asset_env_setup/cg_video/cloud_api_install.sh` |
 | `gen_image` | `QwenEditModel` | `gen_image/qwen_edit_model.py` | local weights | GPU |
 | `gen_image` | `SeedreamModel` | `gen_image/seedream_model.py` | cloud API | `$ARK_API_KEY` + `scripts/asset_env_setup/image/cloud_api_install.sh` |
 | `gen_image` | `SDXLTurboModel` | `gen_image/sdxl_turbo.py` | local weights | GPU; concept art only, not game output |
