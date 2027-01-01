@@ -1,18 +1,19 @@
 """
 test/test_cg_video_gen.py
 
-Offline HappyWan, loopling and HaryAI checks and real generation from a local JSONL file.
+Offline HappyWan, loopling, HaryAI, Atlas Cloud and MartLLM checks and real generation from a local JSONL file.
 
 Offline only:
     python -m unittest test.test_cg_video_gen.TestHappyWanOffline
     python -m unittest test.test_cg_video_gen.TestLooplingOffline
     python -m unittest test.test_cg_video_gen.TestHaryAIOffline
     python -m unittest test.test_cg_video_gen.TestAtlasCloudOffline
+    python -m unittest test.test_cg_video_gen.TestMartLLMOffline
 
 The selected backend is loaded once, then every JSONL task is sent through the
 real gen_cg_video pipeline and each generated MP4 is verified. This is the
 single real-generation test entry point for Seedance API, HappyWan API, loopling
-API, HaryAI API, and the MiniMax API and local runtimes. The lightweight operator contract checks remain
+API, HaryAI API, Atlas Cloud API, MartLLM API, and the MiniMax API and local runtimes. The lightweight operator contract checks remain
 in test/harness/.
 
 Backend selection is deliberately explicit so an agent cannot accidentally
@@ -62,6 +63,12 @@ HaryAI API:
 Atlas Cloud API:
     ATLASCLOUD_API_KEY=... \
     CG_VIDEO_BACKEND=atlascloud \
+    CG_VIDEO_TEST_TASKS=/path/to/cg_tasks.jsonl \
+    python test/test_cg_video_gen.py
+
+MartLLM API:
+    MARTLLM_API_KEY=... \
+    CG_VIDEO_BACKEND=martllm \
     CG_VIDEO_TEST_TASKS=/path/to/cg_tasks.jsonl \
     python test/test_cg_video_gen.py
 
@@ -296,6 +303,13 @@ def _backend_kwargs(backend: str, runtime: str | None) -> dict[str, Any]:
             "ratio": os.environ.get("ATLASCLOUD_RATIO", "auto"),
             "verbose": True,
         }
+    if backend == "martllm":
+        return {
+            "cache_dir": cache_dir,
+            "resolution": os.environ.get("MARTLLM_RESOLUTION", "720p"),
+            "ratio": os.environ.get("MARTLLM_RATIO"),
+            "verbose": True,
+        }
     if backend == "seedance":
         return {
             "cache_dir": cache_dir,
@@ -339,7 +353,7 @@ class TestGenCGVideoPipeline(unittest.TestCase):
     def setUpClass(cls):
         if not BACKEND:
             raise RuntimeError(
-                "Set CG_VIDEO_BACKEND to 'seedance', 'minimax-h3', 'happywan', 'loopling', 'haryai', or 'atlascloud' "
+                "Set CG_VIDEO_BACKEND to 'seedance', 'minimax-h3', 'happywan', 'loopling', 'haryai', 'atlascloud', or 'martllm' "
                 "before running a real generation test"
             )
         if not TASKS_ENV:
@@ -1215,6 +1229,209 @@ class TestAtlasCloudOffline(unittest.TestCase):
             self.model().infer(request)
         with mock.patch.dict(os.environ, {"ATLASCLOUD_API_KEY": ""}):
             with self.assertRaisesRegex(cloud_api.CloudAPIAuthError, "utm_campaign=GameFactory-3A"):
+                self.model().infer(VideoGenerationInput("text_to_video", "No key", 5))
+
+
+class TestMartLLMOffline(unittest.TestCase):
+    """Exercise the MartLLM protocol with a temporary cache and no network."""
+
+    API = "https://api.martllm.com/v1"
+    JOB = "6f1c0d2e-8a4b-4c3d-9e5f-1a2b3c4d5e6f"
+    MP4 = b"\x00\x00\x00\x18ftypmp42"
+
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.cache = stack.enter_context(tempfile.TemporaryDirectory())
+        stack.enter_context(mock.patch.dict(os.environ, {"MARTLLM_API_KEY": "mart_offline"}))
+        stack.enter_context(mock.patch("requests.Session.request", autospec=True, side_effect=self.serve))
+        stack.enter_context(mock.patch("models.common.cloud_api.time.sleep"))
+        # The last answer of a list repeats.
+        self.answers = {
+            "submit": [self.reply(202, id=self.JOB, object="media.job", status="queued")],
+            "poll": [self.reply(202, id=self.JOB, status="running"),
+                     self.reply(200, id=self.JOB, status="succeeded",
+                                usage={"cost_usd": 0.42, "cost_usdc": "420000"})],
+            "download": [mock.Mock(ok=True, status_code=200, content=self.MP4)],
+        }
+        self.calls = []
+
+    @staticmethod
+    def reply(status, /, **body):
+        response = mock.Mock(ok=status < 400, status_code=status, headers={}, text=str(body))
+        response.json.return_value = body
+        return response
+
+    def serve(self, session, method, url, **options):
+        kind = {f"{self.API}/video/generations": "submit",
+                f"{self.API}/video/generations/{self.JOB}": "poll",
+                f"{self.API}/media/artifacts/{self.JOB}/0": "download"}[url]
+        self.calls.append((kind, method, dict(session.headers), options))
+        queue = self.answers[kind]
+        answer = queue.pop(0) if len(queue) > 1 else queue[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def sent(self, kind):
+        return [call for call in self.calls if call[0] == kind]
+
+    def model(self, checkpoint="bytedance/seedance-2-6-flash", **options):
+        from models.gen_cg_video import MartLLMModel
+
+        model = MartLLMModel(checkpoint, cache_dir=self.cache, **options)
+        self.addCleanup(model.unload)
+        return model
+
+    def test_request_modes_and_models(self):
+        from models.common import cloud_api
+        from models.gen_cg_video import VideoGenerationInput
+
+        red, blue = (Image.new("RGB", (320, 240), color) for color in ("red", "blue"))
+        uri = lambda image: cloud_api.image_to_data_uri(cloud_api.image_to_png_bytes(image))  # noqa: E731
+        family = "bytedance/seedance-2-6-flash"
+        cases = (
+            ("text_to_video", {}, f"{family}-text-to-video-basic", {}),
+            ("first_frame_to_video", {"first_frame": red}, f"{family}-image-to-video-basic",
+             {"image_url": uri(red)}),
+            ("first_last_frame_to_video", {"first_frame": red, "last_frame": blue},
+             f"{family}-image-to-video-basic", {"image_url": uri(red), "end_image_url": uri(blue)}),
+            ("reference_to_video", {"reference_images": (blue, red)},
+             f"{family}-reference-to-video-basic", {"input_images": [uri(blue), uri(red)]}),
+        )
+        model = self.model(resolution="1080P", generate_audio=False)
+        for mode, images, model_id, extra in cases:
+            with self.subTest(mode=mode):
+                self.calls.clear()
+                self.answers["poll"] = [self.reply(200, id=self.JOB, status="succeeded")]
+                data = model.infer(VideoGenerationInput(mode, "Gates", 5.0, **images))
+                self.assertEqual(data, self.MP4)
+                self.assertEqual([(kind, method) for kind, method, _, _ in self.calls],
+                                 [("submit", "POST"), ("poll", "GET"), ("download", "GET")])
+                (_, _, headers, options), = self.sent("submit")
+                self.assertEqual(options["json"], {
+                    "model": model_id, "prompt": "Gates", "duration_seconds": 5,
+                    "resolution": "1080p", "audio": False, "seed": 42,
+                    "metadata": {"client": "3AGameFactory"}, **extra,
+                })
+                self.assertEqual(headers["Authorization"], "Bearer mart_offline")
+                self.assertRegex(headers["Idempotency-Key"], r"^[0-9a-f]{32}$")
+                self.assertFalse(options["allow_redirects"])
+                # The file comes from the API host, never with the key to another one.
+                self.assertEqual(self.sent("download")[0][2]["Authorization"], "Bearer mart_offline")
+                self.assertEqual(model.last_call_info["task_id"], self.JOB)
+                self.assertEqual(model.last_call_info["model"], model_id)
+
+    def test_full_model_id_and_ratio(self):
+        from models.gen_cg_video import VideoGenerationInput
+
+        model = self.model("kling/kling-v3-standard-text-to-video", ratio="9:16")
+        model.infer(VideoGenerationInput("text_to_video", "Gates", 5))
+        body = self.sent("submit")[0][3]["json"]
+        self.assertEqual(body["model"], "kling/kling-v3-standard-text-to-video")
+        self.assertEqual(body["aspect_ratio"], "9:16")
+        for ratio in (None, "auto", "adaptive"):
+            with self.subTest(ratio=ratio):
+                self.assertNotIn("aspect_ratio", self.model(ratio=ratio)._body(
+                    VideoGenerationInput("text_to_video", "Gates", 5)))
+
+    def test_poll_until_done_and_cache(self):
+        from models.gen_cg_video import VideoGenerationInput
+
+        request = VideoGenerationInput("text_to_video", "Gates", 5)
+        model = self.model()
+        self.assertEqual(model.infer(request), self.MP4)
+        self.assertEqual(len(self.sent("poll")), 2)
+        self.assertEqual(model.last_call_info["usage"]["cost_usd"], 0.42)
+        self.calls.clear()
+        self.assertEqual(model.infer(request), self.MP4)
+        self.assertEqual(self.calls, [])
+        self.assertTrue(model.last_call_info["cached"])
+
+    def test_failed_clip_is_not_charged_and_may_be_sent_again(self):
+        from models.common import cloud_api
+        from models.gen_cg_video import VideoGenerationInput
+
+        request = VideoGenerationInput("text_to_video", "Failing", 5)
+        for status in ("failed", "canceled", "expired"):
+            with self.subTest(status=status):
+                self.calls.clear()
+                self.answers["poll"] = [self.reply(200, id=self.JOB, status=status,
+                                                   error={"message": "No offer could make it."})]
+                with self.assertRaisesRegex(cloud_api.CloudTaskFailed,
+                                            f"{status}, not charged: No offer could make it"):
+                    self.model().infer(request)
+                self.assertEqual(len(self.sent("submit")), 1)
+
+    def test_unclear_submission_is_repeated_under_the_same_key(self):
+        import requests
+        from models.common import cloud_api
+        from models.gen_cg_video import VideoGenerationInput
+
+        request = VideoGenerationInput("text_to_video", "Gates", 5)
+        submitted = self.answers["submit"][0]
+        self.answers["submit"] = [requests.ConnectionError("reset"), submitted]
+        with self.assertRaisesRegex(cloud_api.CloudAPIError, "may have been accepted"):
+            self.model().infer(request)
+        self.assertEqual(self.model().infer(request), self.MP4)
+        first, second = (call[2]["Idempotency-Key"] for call in self.sent("submit"))
+        self.assertEqual(first, second)
+
+    def test_refusal_is_final_and_clears_the_checkpoint(self):
+        from models.common import cloud_api
+        from models.gen_cg_video import VideoGenerationInput
+
+        request = VideoGenerationInput("text_to_video", "Gates", 7)
+        self.answers["submit"] = [
+            self.reply(400, error={"type": "invalid_request_error", "code": "invalid_request",
+                                   "message": "duration_seconds 7 is not offered."}),
+            self.reply(202, id=self.JOB, status="queued"),
+        ]
+        with self.assertRaisesRegex(cloud_api.CloudAPIError, "duration_seconds 7 is not offered"):
+            self.model().infer(request)
+        self.model().infer(request)
+        first, second = (call[2]["Idempotency-Key"] for call in self.sent("submit"))
+        self.assertNotEqual(first, second)
+
+    def test_expired_file_stops_until_the_checkpoint_is_removed(self):
+        from models.common import cloud_api
+        from models.gen_cg_video import VideoGenerationInput
+
+        request = VideoGenerationInput("text_to_video", "Gates", 5)
+        finished = self.answers["download"][0]
+        # Any other 404 says nothing about the file, so the clip stays collectable.
+        self.answers["download"] = [
+            self.reply(404, error={"type": "not_found_error", "code": code, "message": "Gone."})
+            for code in ("not_found", "artifact_expired")] + [finished]
+        with self.assertRaisesRegex(cloud_api.CloudAPIError, "again to collect it at no extra cost"):
+            self.model().infer(request)
+        for _ in range(2):
+            with self.assertRaisesRegex(cloud_api.CloudTaskFailed, "artifact_expired and cannot be resumed") as caught:
+                self.model().infer(request)
+            self.assertNotIn("no extra cost", str(caught.exception))
+            self.assertEqual(caught.exception.task_id, self.JOB)
+        # The second run stopped at the checkpoint, without another request.
+        self.assertEqual((len(self.sent("submit")), len(self.sent("download"))), (1, 2))
+
+        checkpoint, = (Path(self.cache) / "martllm" / "pending").glob("*.json")
+        self.assertIn(str(checkpoint), str(caught.exception))
+        checkpoint.unlink()
+        self.assertEqual(self.model().infer(request), self.MP4)
+        self.assertEqual(len(self.sent("submit")), 2)
+
+    def test_errors(self):
+        from models.common import cloud_api
+        from models.gen_cg_video import VideoGenerationInput
+
+        with self.assertRaisesRegex(ValueError, "whole number"):
+            self.model().infer(VideoGenerationInput("text_to_video", "Gates", 4.5))
+        with self.assertRaisesRegex(ValueError, "watermark"):
+            self.model(watermark=True)
+        self.answers["download"] = [mock.Mock(ok=True, status_code=200, content=b"<html>")]
+        with self.assertRaisesRegex(cloud_api.CloudAPIError, "not an MP4"):
+            self.model().infer(VideoGenerationInput("text_to_video", "Not a clip", 5))
+        with mock.patch.dict(os.environ, {"MARTLLM_API_KEY": ""}):
+            with self.assertRaisesRegex(cloud_api.CloudAPIAuthError, "ref=agent:gamefactory-3a"):
                 self.model().infer(VideoGenerationInput("text_to_video", "No key", 5))
 
 
