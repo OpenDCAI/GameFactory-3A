@@ -396,7 +396,7 @@ and stops, before any upload, at a setting the model does not offer. A first fra
 sets the shape through the `adaptive` ratio; pass `--ratio` for a model without it.
 Other tasks default to 16:9. The shared seed is forwarded.
 
-Images are uploaded to loopling and kept there for 7 days after their last use.
+Images are uploaded to loopling and kept there until you delete them.
 Each clip request carries `metadata: {"client": "3AGameFactory"}` and nothing about
 the user.
 
